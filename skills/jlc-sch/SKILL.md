@@ -363,12 +363,14 @@ await eda.sys_FileSystem.saveFileToFileSystem('D:/out/page.png', png, undefined,
 - **不要用 `sys_FileSystem.saveFile`**：它会弹保存对话框，CLI 下没人点——本 skill 禁用模态框接口。
 - `saveFileToFileSystem` 需要外部交互权限；无头窗口调 `invoke` 时加 `--ext-uuid eda`。写不出去就如实说"没做目检"，不要假装看过。
 
-**D. 风格自查**（对照「绘图风格 5 条」逐条过）
+**D. 风格自查**（对照「绘图风格 6 条」逐条过）
 
 - [ ] 每个电路模块都有矩形框，名称在框内左上角
 - [ ] 框：圆角 **20**、线宽 **2**、**点划线**、无填充；名称字号 **30**
 - [ ] 所有元件/走线/框都在可用区内（`x ∈ [20,1150]`，`y ∈ [20,805]`），没压图框与右下标题栏
-- [ ] 数字地用 `Ground`/`GND`，模拟地用 `AnalogGround`/**`AGND`**（没有把模拟地写成 `GND`）
+- [ ] 电源用 `Power`/`+5V`、`3V3`，地用 `Ground`/`GND`（模拟地才用 `AnalogGround`/`AGND`）
+- [ ] 旁路按 10µF + 100nF 成对并联，垂直摆放，上接电源轨、下接地轨
+- [ ] **每个未用引脚都打了非连接标识**（回读 `noConnected === true`），没有留空的脚
 - [ ] 同页多模块时，第一个从 `x=20, y=805` 起笔，模块间距 ≥ 40
 
 ## 坑
