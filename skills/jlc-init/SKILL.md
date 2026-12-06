@@ -1,7 +1,7 @@
 ---
 name: jlc-init
 description: >-
-  新建嘉立创EDA 工程：问工程名 → 建工程 → 按名派生原理图/PCB。EN: new project, create project, jlc-init
+  新建嘉立创EDA 工程，或给已有工程新增一块板：先用 ask 问名称 → 建好并把板/原理图/PCB 按名派生。EN: new project, create project, add board, jlc-init
 ---
 
 # jlc-init · 新建硬件工程
@@ -137,12 +137,14 @@ return {
 
 方法名如有变动，先用 `lceda-pro doc api --search <关键词>` 核对，不要凭记忆改。
 
-## 关于默认板：只改名，不新建
+### 默认板：只改名，不新建
 
 - ❌ **新建一块板、再把默认板删掉** —— 会留下游离原理图/PCB，`deleteBoard` 的返回值还不可信（实测返回 `false` 但板子没了）
 - ✅ `getAllBoardsInfo()` → `getBoardInfo(name)` 取出 `schematic.uuid` / `pcb.uuid` / `schematic.page[0].uuid`，**逐个改名**
 
 若 `getAllBoardsInfo()` 不是恰好 1 块（0 块或多块）：**停下来用提问工具问用户**，不要自行创建或删除。
+
+**`createBoard` 不用于建工程**——它唯一的用途是下面场景 B：给**已有工程**加一块新板。
 
 ## 第 4 步：验收（必须成立）
 
@@ -169,6 +171,70 @@ return {
 | 复用了已有文档 | 是/否（新建了几个） |
 
 若实际名称与预期只差大小写，明确说"客户端把英文名归一化为小写"，不要含糊成"已改为 xxx"。
+
+## 场景 B：在同工程里新增一块板（唯一使用 `createBoard` 的地方）
+
+### 1. 先问新板名（硬门禁）
+
+与工程名同规则：**必须调用提问工具**，不传 `options`，拿不到就不许往下做。禁止自己起名。
+
+```json
+ask_user_question({
+  "questions": [
+    { "id": "board_name", "header": "新板名称",
+      "question": "新板叫什么名字？这个名字会同样决定它的原理图和 PCB 名称（<板名>-SCH / <板名>-PCB）。" }
+  ]
+})
+```
+
+### 2. 建板并改名
+
+```javascript
+const BOARD = '<用户给的新板名>';
+
+// 1. 无参建板：系统自动建一对原理图/PCB 并挂到新板下，返回自动生成的板名
+const autoName = await eda.dmt_Board.createBoard();
+if (!autoName) throw new Error('createBoard 返回 undefined');
+if (!(await eda.dmt_Project.waitForReady())) throw new Error('工程树未就绪');
+
+// 2. 取这一套的 uuid
+const b = await eda.dmt_Board.getBoardInfo(autoName);
+const schUuid = b.schematic && b.schematic.uuid;
+const pcbUuid = b.pcb && b.pcb.uuid;
+const pageUuid = b.schematic && b.schematic.page && b.schematic.page[0] && b.schematic.page[0].uuid;
+if (!schUuid || !pcbUuid || !pageUuid) throw new Error('新板缺少原理图/PCB/图页');
+
+// 3. 先改原理图（改名只对已打开的文档生效）
+const t1 = await eda.dmt_EditorControl.openDocument(pageUuid);
+await eda.dmt_EditorControl.waitForDocumentReady(t1);
+const schRenamed = await eda.dmt_Schematic.modifySchematicName(schUuid, BOARD + '-SCH');
+await eda.dmt_Project.waitForReady();
+
+// 4. 再改 PCB
+const t2 = await eda.dmt_EditorControl.openDocument(pcbUuid);
+await eda.dmt_EditorControl.waitForDocumentReady(t2);
+const pcbRenamed = await eda.dmt_Pcb.modifyPcbName(pcbUuid, BOARD + '-PCB');
+await eda.dmt_Project.waitForReady();
+
+// 5. 最后改板名（改名异步提交，中间不 waitForReady 第二次会返回 false）
+const boardRenamed = await eda.dmt_Board.modifyBoardName(autoName, BOARD);
+await eda.dmt_Project.waitForReady();
+
+// 6. 回读
+const after = await eda.dmt_Board.getBoardInfo(BOARD);
+return { boardRenamed, schRenamed, pcbRenamed,
+  boardName: after && after.name,
+  schName: after && after.schematic && after.schematic.name,
+  pcbName: after && after.pcb && after.pcb.name };
+```
+
+### 3. 验收
+
+- [ ] 本轮调用过提问工具，板名来自用户
+- [ ] 回读的 `boardName` / `schName` / `pcbName` = `BOARD` / `BOARD-SCH` / `BOARD-PCB`（不区分大小写）
+- [ ] `getAllBoardsInfo()` 数量比建板前 **+1**（不是 +2：`createBoard` 无参只产生一块板）
+
+> ⚠️ **实现状态**：本节的步骤 2–6 所用接口（`getBoardInfo` 结构与三个改名 API、异步改名需等待）均已在本机验证；但"`createBoard()` 无参自动建一对原理图/PCB"这一点来自官方示例，**我们没在真实工程里端到端跑过**（在线模式下建出来的工程无法用 API 删除，不便做一次性验证）。首次实操时请确认：建板后 `getBoardInfo` 的 `schematic`/`pcb` 是否都非空；若为空，按"先建文档再 `createBoard(schUuid, pcbUuid)`"兜底并回来更新本节。
 
 ## 工程级的删除 / 重命名：只能手动作业
 

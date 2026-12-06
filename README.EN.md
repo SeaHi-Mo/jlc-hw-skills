@@ -54,7 +54,7 @@ API and file-format facts come from the client's own `doc` command family (`lced
 | Skill | Stage | Hand-off artifact |
 |---|---|---|
 | **`jlc-hw`** | Entry point: stage routing, global rules, hand-off protocol | — |
-| `jlc-init` | Create a project: ask for a name → create project + derive schematic/PCB names | Empty project skeleton |
+| `jlc-init` | Create a project: ask for a name → create it → rename the default board/schematic/PCB; also **adds a board** to an existing project (asks for the board name first) | Empty project skeleton / one new board |
 | `jlc-lib` | Parts & libraries: selection, symbol/footprint checks, LCSC numbers | Part list |
 | `jlc-sch` | Schematic: power tree, decoupling, interface protection, cross-page nets | Netlist + single-ended net list |
 | `jlc-review` | Schematic review: design-correctness checklist | Issue table with severity |
