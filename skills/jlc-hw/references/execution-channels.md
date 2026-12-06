@@ -56,4 +56,21 @@ powershell -NoProfile -ExecutionPolicy Bypass -File "$HOME\.agents\skills\easyed
 & lceda-pro format validate <file> | Out-String        # 校验自己写出来的 eprj3 源文本
 ```
 
+`doc api` 的真实用法（实测 `--help`）：
+
+```
+lceda-pro doc api                                    # 列出 eda 命名空间下所有类
+lceda-pro doc api --search createBoard               # 按关键字找类/方法
+lceda-pro doc api --class-name DMT_Board             # 列某个类的方法
+lceda-pro doc api --class-name DMT_Board --method-name createBoard   # 看单个方法
+```
+
+`--search` 与 `--class-name` / `--method-name` **互斥**，不要组合。`doc api surface` 这种写法不存在（会报 `DOC_QUERY_FAILED`）——所以先 `--help`，别推演参数形态。
+
+顶层 `--search` 找的是**命令**，不是 API：
+
+```powershell
+& lceda-pro --search netlist | Out-String   # 列 doc.api / doc.format / session.* 等匹配命令
+```
+
 **两处冲突时以 `doc`（本机版本）为准**——`easyeda-api` 的参考可能落后于客户端版本。
