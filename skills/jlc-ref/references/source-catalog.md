@@ -31,14 +31,16 @@ lceda-pro invoke --session <id> --code-file scripts/read-cbb.js --args '{"keywor
 拿到 `description` / `components[]`（位号、型号、封装、LCSC、厂家、**datasheet URL**、BOM 分类）/ `nets[]`（网络名 + 引脚）。
 实测 TMI3113B 模块：8 个器件、5 个网络，含 `VCC_IN → U1-1(EN) U1-4(IN) C1-2 H1-1` 这类精确连接。
 
-**看图（只为人核对）**
+**看图（只在用户明确要看时；不新建工程）**
 
 ```powershell
-# 一次性工程当预览台
-lceda-pro invoke --session <id> --code-file <jlc-init>/scripts/create-project.js --args '{"name":"REF预览"}'
-# 放电路 + 出图
-lceda-pro invoke --session <id> --code-file scripts/preview-cbb.js --args '{"keyword":"降压","out":"<abs>/ref.png"}'
+# 干跑：确认模块与目标页，不写
+--args '{"keyword":"降压","lcsc":"C841384","dryRun":true}'
+# 用户同意后，落到他**当前已打开**的工程第一页并截图
+--args '{"keyword":"降压","lcsc":"C841384","out":"<abs>/ref.png","confirmWrite":true}'
 ```
+
+脚本不创建、不切换工程；没有打开的工程直接报错。**不要为了预览去建工程。**
 
 内部走：`lib_Cbb.get` → `boards[0].schematic`（当图页引用）→ `placeCbbSchematicPage` → `zoomToAllPrimitives` → `getCurrentRenderedAreaImage` → `saveFileToFileSystem`。
 

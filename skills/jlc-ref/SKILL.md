@@ -131,10 +131,11 @@ lceda-pro invoke --session <id> --code-file <本 skill 目录>/scripts/find-ref.
 
 ### A4. 读成数据（**agent 用这个**，不是看图）
 
-> ⚠️ **这是写操作**：脚本会把模块电路**放进当前工程的第一页**再读网表。所以：
-> - 必须在**一次性工程**里跑（用 `jlc-init` 的 `create-project.js` 建一个）；
+> ⚠️ **这是写操作，且不会替你建工程**：脚本把模块电路放进**当前已打开的工程**第一页再读网表。
+> - 没有打开的工程时：用 `descriptionOnly` 只拿模块描述（不落图、不需要工程）；
+> - **不要为了读数据去新建工程**——需要网表就请用户先开工程，或落到他自己指定的工程里；
 > - 同一页重复跑会叠电路 —— 脚本已做幂等护栏（发现页内已有同名 `Reuse Block` 就跳过放置）；
-> - 只想拿文字的用 `descriptionOnly`，想只解析现有页面的用 `parseOnly`。
+> - 想只解析现有页面的用 `parseOnly`。
 
 ```powershell
 # 用 scan-cbb 命中的那颗（强烈建议带 lcsc 锁定，否则默认取搜索第一条，可能是低分料）
@@ -157,17 +158,28 @@ lceda-pro invoke --session <id> --code-file <本 skill 目录>/scripts/read-cbb.
 
 其它模式：`{"descriptionOnly":true}` 只要文字不落图；`{"noPlace":true}` 不落图只回模块信息；`{"parseOnly":true}` 只解析当前页。
 
-### A5. 看图（**只为人核对**）
+### A5. 看图（**只在用户明确要看时**，且不新建工程）
 
-```powershell
-lceda-pro invoke --session <id> --code-file <本 skill 目录>/scripts/preview-cbb.js `
-  --args '{"keyword":"降压","out":"<绝对路径>/ref-preview.png"}' --timeout 180000
-```
+> **默认不预览。** 找模块、读数据都不需要图；`read-cbb` 的数据已经够填卡片。
+> **绝不为了预览去新建工程**——这条没有例外。
+
+只有当用户明确说"我想看看这张图长什么样"，才走这条路：
+
+1. 先跑干跑，确认命中的模块与目标页（不写任何东西）：
+   ```powershell
+   --args '{"keyword":"降压","lcsc":"C841384","dryRun":true}'
+   ```
+2. 用户同意后，**落到他当前已打开的工程**的第一页并截图：
+   ```powershell
+   lceda-pro invoke --session <id> --code-file <本 skill 目录>/scripts/preview-cbb.js `
+     --args '{"keyword":"降压","lcsc":"C841384","out":"<绝对路径>/ref-preview.png","confirmWrite":true}' `
+     --timeout 180000
+   ```
+
+脚本的硬约束（不是建议）：**不创建工程、不切换工程**；没有打开的工程就直接报错；`confirmWrite` 不为 `true` 时只返回解析结果、不动工程——此时返回 `value.ok:false` + `value.needConfirm:true`（注意 `invoke` 外层仍是 `ok:true`，要看 `value.ok`）。
 
 落图链路（实测）：`lib_Cbb.get` → `boards[0].schematic` 当图页引用 → `placeCbbSchematicPage`
 → `zoomToAllPrimitives` → `getCurrentRenderedAreaImage` → `saveFileToFileSystem`。
-
-**同样是写操作**，只在一次性工程里跑；agent 的判断依据应来自 A4 的数据。
 
 ### A6. 库内覆盖是**窄**的（实测）
 
@@ -278,7 +290,7 @@ jlc-ref（参考卡片） ──→ jlc-lib（器件清单、LCSC 号）
 5. **参考设计是另一个封装**：QFN 与 LQFP 电源脚分布常不同，照抄会连错。
 6. **两个"来源"其实同源**：A 站转载 B 站，标成两个来源等于没验证。
 7. **拿 AI 生成的电路当参考**：模型会编出"看起来合理"的接法，必须回 datasheet 核实。
-8. **落图脚本都是写操作**：`read-cbb.js`（A4）和 `preview-cbb.js`（A5）都会往当前工程第一页放电路，只在一次性工程里跑。`read-cbb` 有幂等护栏（页内已有同名 `Reuse Block` 就跳过），但**别拿它当只读工具**。
+8. **落图脚本都会写工程**：`read-cbb.js`（A4，读网表前要先落图）和 `preview-cbb.js`（A5）都往**当前工程**第一页放电路。两者**都不创建、不切换工程**；没有工程就用 `descriptionOnly` 拿描述，**别为了读数据或预览去新建工程**。
 9. **器件库里混着用户自建料**：会有 `C9900015251`（无 datasheet）、名字就叫"MP1471降压芯片"、或 `TPS54302DDCR_C316459` 这种带 `_C` 后缀的条目。按名字当型号去搜 datasheet 会搜空——先看 `lcsc` 与 `manufacturer` 是否可信。
 10. **`session close` 之后会话仍以 `status:closed` 留在列表里**（只是不再 alive），别以为没关成功又开一个。
 11. **`limit` 直接决定上下文占用**：`scan-cbb` 默认 8 条、每条带 1–1.5KB description，一次约 12KB；只要看理由就给 `limit 2–3`。

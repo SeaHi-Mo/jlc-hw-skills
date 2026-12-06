@@ -1,27 +1,34 @@
 /**
  * jlc-ref / preview-cbb.js
  *
- * 把库内复用模块（CBB）落进当前工程的第一个图页，再截一张 PNG —— 用来「看一眼参考电路长什么样」。
+ * 把库内复用模块（CBB）落进**当前已打开的工程**的第一个图页，再截一张 PNG —— 只给用户肉眼看。
  *
- * 用法（写操作，会在当前工程的第一页放置电路并截图）：
+ * ⚠️ 两条硬约束：
+ *   1. **本脚本不创建工程、不切换工程**。没有打开的工程就直接报错，请用户自己开一个（或干脆不预览）。
+ *   2. **落图是写操作**：必须显式传 `confirmWrite:true`（只能来自用户"我要看这张图"的明确同意）。
+ *
+ * 用法：
+ *   # 第一步：确认（不写任何东西）
+ *   --args '{"keyword":"降压","dryRun":true}'
+ *
+ *   # 第二步：用户同意后，落到当前工程页并截图
  *   lceda-pro invoke --session <id> --code-file <skill>/scripts/preview-cbb.js \
- *     --args '{"keyword":"降压","out":"D:/path/ref-preview.png"}' --timeout 180000
+ *     --args '{"keyword":"降压","out":"D:/path/ref-preview.png","confirmWrite":true}' --timeout 180000
  *
  * 参数：
- *   keyword        搜索关键字（取第 1 条；也可用 lcsc 或 cbbUuid）
- *   lcsc           立创 C 编号，等价于按编号搜
+ *   keyword        搜索关键字（取第 1 条；也可用 lcsc / cbbUuid）
+ *   lcsc           立创 C 编号（在命中里精确挑）
  *   cbbUuid        直接指定模块 uuid（配合 libraryUuid）
- *   libraryUuid    cbbUuid 所属库（可省略则搜出来后自动取）
+ *   libraryUuid    cbbUuid 所属库
  *   x, y           放置坐标，默认 200, 200（单位 10mil）
- *   out            PNG 输出绝对路径，**截图模式必填**
- *   dryRun=true    只解析不做任何写入：返回命中的模块、图页引用与将放置的坐标
+ *   out            PNG 输出绝对路径，落图模式必填
+ *   confirmWrite   **必须为 true** 才会落图；否则只返回解析结果
+ *   dryRun=true    只解析：返回命中的模块、目标页与坐标，不写
  *
  * 实测链路（客户端 4.1.126）：
  *   lib_Cbb.search → lib_Cbb.get → boards[0].schematic 当图页引用
  *   → sch_PrimitiveComponent.placeCbbSchematicPage → zoomToAllPrimitives
  *   → getCurrentRenderedAreaImage → sys_FileSystem.saveFileToFileSystem
- *
- * 注意：落图是**写操作**，只在一次性/预览工程里用，别对着真实设计跑。
  */
 
 const args = (typeof __CLI__ !== 'undefined' && __CLI__ && __CLI__.args) || {};
@@ -104,7 +111,9 @@ try {
   // ── 2. 目标工程与图页 ─────────────────────────────────────────
   phase = 'project';
   const proj = await eda.dmt_Project.getCurrentProjectInfo();
-  if (!proj || !proj.uuid) throw new Error('当前没有打开的工程 —— 预览请先建一个一次性工程（jlc-init 的 create-project.js）');
+  if (!proj || !proj.uuid) {
+    throw new Error('当前没有打开的工程 —— 本脚本**不创建工程**。要预览请先在客户端打开一个工程（或干脆不预览，用 read-cbb 读数据）');
+  }
   const schs = (await eda.dmt_Schematic.getAllSchematicsInfo()) || [];
   if (!schs.length) throw new Error('当前工程没有原理图');
   const pages = ((await eda.dmt_Schematic.getAllSchematicPagesInfo()) || [])
@@ -114,6 +123,20 @@ try {
 
   if (DRY) {
     return { dryRun: true, editorVersion, cbb: info, target, plan: { x: X, y: Y } };
+  }
+
+  // 写操作需要用户明确同意；没有就只回解析结果，不动工程
+  if (args.confirmWrite !== true) {
+    return {
+      ok: false,
+      needConfirm: true,
+      editorVersion,
+      cbb: info,
+      target,
+      plan: { x: X, y: Y },
+      note: '落图会写进当前工程的第一页。要给用户看这张图，先问用户确认，再用 confirmWrite:true 重跑；' +
+            '只是想知道电路长什么样，用 read-cbb 读数据即可，不必截图。',
+    };
   }
 
   // ── 3. 落图 ───────────────────────────────────────────────────
