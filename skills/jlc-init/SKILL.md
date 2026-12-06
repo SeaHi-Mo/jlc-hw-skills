@@ -1,10 +1,7 @@
 ---
 name: jlc-init
 description: >-
-  新建嘉立创EDA（EasyEDA Pro）硬件工程。当用户要"建个新工程/新项目/开个板子"、从零开始一块电路板时使用。
-  先用 ask 工具问清工程名称，再创建工程，并把原理图、PCB 按工程名称派生命名（<工程名>-SCH / <工程名>-PCB），
-  全程通过 lceda-pro CLI 的 invoke 完成，最后回读校验命名是否落地。Trigger on: "新建工程", "创建工程",
-  "建个项目", "开个新板子", "从零开始", "初始化工程", "new project", "create project"。
+  新建嘉立创EDA 工程：问工程名 → 建工程 → 按名派生原理图/PCB。EN: new project, create project, jlc-init
 ---
 
 # jlc-init · 新建硬件工程
@@ -188,3 +185,4 @@ return {
    另外**不要建测试工程来验证**——删不掉会留垃圾；验证只做回读。
 8. **脚本别写太长**：`--code` 受操作系统命令行长度限制（Windows 约 32 KB），超了直接 `ENAMETOOLONG` 且没有 JSON 信封。用 `--code-file`。
 9. **别在 skill 里写死任何本机路径**：工程位置、客户端安装路径都由用户环境决定，需要时从用户输入或 CLI 输出里取。
+

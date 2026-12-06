@@ -1,7 +1,7 @@
 ---
 name: jlc-sch
 description: >-
-  嘉立创EDA 原理图设计（设计正确性层面）。当要设计或大改原理图——搭电源树、排去耦、定复位与启动配置、加接口保护、跨页网络、标 NC——时使用。管"电路对不对、网表干不干净"，并给出落图的 8 步骨架与验收。Trigger on: "画原理图", "改电路", "电源树", "去耦电容", "复位电路", "上拉电阻", "网络标签", "NC", "网表", "原理图检查"。
+  原理图设计：电源树、去耦、复位与启动配置、网表验收。EN: schematic, netlist, circuit design
 ---
 
 # jlc-sch · 原理图（设计正确性）
@@ -98,3 +98,4 @@ const netlist = await eda.sch_Netlist.getNetlist('Protel2');
 4. **大改版式别挪图元，删页重建**（`deleteSchematicPage` + `createSchematicPage`）。
 5. `/execute` 默认 30s 超时：一次调用控制在 ~60 个图元操作以内，拆 2–3 次。
 6. 位号不设置 → 网表无法核对 → 后面所有阶段都在猜。
+

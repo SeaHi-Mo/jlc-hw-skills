@@ -1,7 +1,7 @@
 ---
 name: jlc-lib
 description: >-
-  嘉立创EDA 器件与库管理。当要选型、找料号、加器件、校验符号/封装、判断基础库还是扩展库、处理 3D 模型与库版本时使用。核心是"三位一体校验"——型号、封装名、实物尺寸必须同时对上，缺一不可进原理图。Trigger on: "选型", "找料号", "LCSC", "立创编号", "封装不对", "符号引脚", "基础库", "扩展库", "3D 模型", "这个器件能不能用"。
+  器件与库：选型、LCSC 料号、封装三位一体校验。EN: part selection, LCSC part number, footprint, library
 ---
 
 # jlc-lib · 器件与库
@@ -92,3 +92,4 @@ const pins = await eda.sch_PrimitiveComponent.getAllPinsByPrimitiveId(id);
 3. **扩展库料号哪天断货，BOM 就得重做**。关键器件在器件表里预留替代料列。
 4. **自建库没有 LCSC 号 = 贴片厂不能贴**（只能手焊），下单前必须确认。
 5. **搜索结果第一条常常是"最热门"而不是"最匹配"**，逐条核对。
+

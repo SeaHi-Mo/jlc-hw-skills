@@ -1,0 +1,93 @@
+# jlc-hw — Hardware Development Skills for JLCEDA (EasyEDA Pro)
+
+[中文](README.md) | **English**
+
+Turns the whole chain — **idea → schematic → PCB → manufacturable → powers up** — into a set of skills for AI agents.
+
+Works with [JLCEDA](https://lceda.cn/) (EasyEDA Pro; 嘉立创EDA专业版 in Chinese, **EasyEDA** in English — the same product).
+
+> The skill bodies are written in Chinese, because the domain vocabulary (位号, 封装, 立创商城, 网表…) is Chinese-native. This README is the English entry point; every skill carries English trigger keywords in its `description`, so English prompts resolve correctly.
+
+## Runtime
+
+| Item | Value |
+|---|---|
+| Client | <https://lceda.cn/> |
+| Execution channels | **CLI**: `lceda-pro` (mainland) / `easyeda-pro` (international); **bridge**: `http://localhost:49620`; **MCP**: `lceda-pro --mcp http --port <n>` — all shipped with the client, no external skill required |
+| Units | schematic `0.01 inch` (10 mil) / PCB `1 mil` |
+
+How to choose a channel, and what bites on each: [execution-channels.md](skills/jlc-hw/references/execution-channels.md).
+
+## Install
+
+```bash
+# Global install: lands in ~/.agents/skills, picked up by DSH (DeepSeek Harness) automatically
+npx skills add SeaHi-Mo/jlc-hw-skills -a codex -g -y
+
+# Project-local install: lands in <repo>/.agents/skills
+npx skills add SeaHi-Mo/jlc-hw-skills -a codex -y
+
+# See what is in the repo first
+npx skills add SeaHi-Mo/jlc-hw-skills -l
+```
+
+No `npx skills`? Clone the repo and symlink or copy into any skill scan root:
+
+```bash
+git clone git@github.com:SeaHi-Mo/jlc-hw-skills.git
+ln -s "$PWD/jlc-hw-skills/skills/"* ~/.dsh/skills/     # or copy
+```
+
+## Requirements
+
+**No external skill is required.** The only dependency is the **JLCEDA Pro desktop client** (v4.1.70+, v4.1.118+ recommended) — the CLI, bridge and MCP channels all ship with it.
+
+| Dependency | Notes |
+|---|---|
+| Desktop client | CLI needs v4.1.70+; Source APIs v4.1.83+; persist wait v4.1.106+; canvas-consistency wait v4.1.118+ |
+| Script runtime | PowerShell 5.1+ for `skills/jlc-hw/scripts/detect-eda-cli.ps1` (PowerShell only, no Node needed) |
+
+API and file-format facts come from the client's own `doc` command family (`lceda-pro doc api` / `doc format`), which tracks the installed version. This suite deliberately ships **no** copy of an API catalog that would go stale.
+
+## Skills
+
+| Skill | Stage | Hand-off artifact |
+|---|---|---|
+| **`jlc-hw`** | Entry point: stage routing, global rules, hand-off protocol | — |
+| `jlc-init` | Create a project: ask for a name → create project + derive schematic/PCB names | Empty project skeleton |
+| `jlc-lib` | Parts & libraries: selection, symbol/footprint checks, LCSC numbers | Part list |
+| `jlc-sch` | Schematic: power tree, decoupling, interface protection, cross-page nets | Netlist + single-ended net list |
+| `jlc-review` | Schematic review: design-correctness checklist | Issue table with severity |
+| `jlc-pcb` | Layout & routing: outline, zones, power, routing, test points | Fully routed PCB |
+| `jlc-drc` | Design rules & manufacturability | Zero DRC violations + risk list |
+| `jlc-bom` | BOM, substitutes, basic-library preference | Orderable BOM |
+| `jlc-fab` | Gerber / drill / pick-and-place, panelization | Fabrication package |
+| `jlc-bringup` | First-article check and power-on bring-up | Debug log |
+
+## Reference resources (shipped with the skills)
+
+| File | Contents |
+|---|---|
+| [skills/jlc-hw/references/cli-reference.md](skills/jlc-hw/references/cli-reference.md) | CLI command table, response envelope, `invoke` contract, four wait barriers, coordinate systems and units, version drift |
+| [skills/jlc-hw/references/execution-channels.md](skills/jlc-hw/references/execution-channels.md) | How to choose between CLI / bridge / MCP |
+| [skills/jlc-hw/scripts/detect-eda-cli.ps1](skills/jlc-hw/scripts/detect-eda-cli.ps1) | Read-only probe: edition, executable, version, endpoint connectivity |
+
+Upstream authority: the official AI-oriented CLI guide at <https://prodocs.easyeda.com/storage/texts/api/guide/cli-for-ai.md>.
+**When it conflicts with the installed client, `lceda-pro --help` and `lceda-pro doc` win** — official docs lag releases too.
+
+## Naming
+
+- Suite name `jlc-hw`; every skill is prefixed `jlc-`, lower-case kebab.
+- Short nouns name a domain (`jlc-lib`, `jlc-pcb`); a leading verb names a task. Not mixed within one suite.
+- No `-skill` / `-tool` / `-assistant` suffixes — they carry no information.
+
+## Design principles
+
+1. **Single source of truth**: API names, signatures and units come from `lceda-pro doc api`; CLI commands from `--help`. These skills say *what to do and how to tell it worked*, never copy API detail (a copy always rots).
+2. **Hard acceptance per stage**: no stage passes without it, and acceptance must be observable — netlist, DRC report, exported image, meter reading — never "looks right".
+3. **Never guess**: unverified APIs/parameters are marked "to verify", not written into the flow. Process limits (minimum trace/space…) are read from the current JLC manufacturing-capability page, never memorized.
+4. **Rebuild over nudge**: for layout-level revisions, delete and re-create the page rather than moving dozens of primitives.
+
+## License
+
+MIT

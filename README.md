@@ -1,5 +1,7 @@
 # jlc-hw — 嘉立创EDA 硬件全流程 Skills
 
+**中文** | [English](README.EN.md)
+
 把「想法 → 原理图 → PCB → 可制造 → 上电可用」整条链，固化成一组给 AI agent 用的 skill。
 
 配套 [嘉立创EDA](https://lceda.cn/)（EasyEDA Pro；中文名「嘉立创EDA专业版」，英文名 **EasyEDA**，同一个产品）。
