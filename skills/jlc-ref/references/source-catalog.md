@@ -18,7 +18,16 @@
 
 → 命中率不高，**落空就进 web**，别为找库内模块反复换词。
 
-**落图与截图链路（实测）**
+**读成数据（agent 的首选）**
+
+```powershell
+lceda-pro invoke --session <id> --code-file scripts/read-cbb.js --args '{"keyword":"降压"}'
+```
+
+拿到 `description` / `components[]`（位号、型号、封装、LCSC、厂家、**datasheet URL**、BOM 分类）/ `nets[]`（网络名 + 引脚）。
+实测 TMI3113B 模块：8 个器件、5 个网络，含 `VCC_IN → U1-1(EN) U1-4(IN) C1-2 H1-1` 这类精确连接。
+
+**看图（只为人核对）**
 
 ```powershell
 # 一次性工程当预览台

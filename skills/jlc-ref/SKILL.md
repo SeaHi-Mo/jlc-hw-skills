@@ -52,31 +52,58 @@ lceda-pro invoke --session <id> --code-file <本 skill 目录>/scripts/find-ref.
 应用要点｜Vout=0.6×(1+R1/R2)；轻载 PFM；短路时 FB<300mV 触发降频限流
 ```
 
-### A2. 看（落图 + 截图，**写操作**）
-
-想直接看电路长什么样，用**一次性工程**当预览台（别对着真实设计跑）：
+### A2. 读成数据（**agent 用这个**，不是看图）
 
 ```powershell
-# 1) 建一个一次性工程
-lceda-pro invoke --session <id> --code-file <jlc-init 目录>/scripts/create-project.js --args '{"name":"REF预览"}'
+# 把模块放进当前（一次性）工程第一页，然后读成结构化数据
+lceda-pro invoke --session <id> --code-file <本 skill 目录>/scripts/read-cbb.js `
+  --args '{"keyword":"降压"}' --timeout 180000
 
-# 2) 把模块放到它的第一页并截图
+# 只要模块自带的文字描述，不落图
+--args '{"keyword":"降压","descriptionOnly":true}'
+
+# 已放置过：只解析当前页（只读）
+--args '{"parseOnly":true}'
+```
+
+返回的四块数据：
+
+| 字段 | 内容 |
+|---|---|
+| `description` | 模块自带的「功能 / 关键参数 / 接口 / 供电 / 封装 / 应用要点」 |
+| `components[]` | 位号、型号、封装、**LCSC**、厂家、`datasheet` URL、BOM 分类（Basic/Extended） |
+| `nets[]` | 每个网络名 + 挂在上面的引脚（`位号-脚号 型号-引脚名`） |
+| `raw` | 原始 Protel2 片段（调试用，截断 1200 字符） |
+
+实测样例（TMI3113B 模块）：
+
+```
+components: U1 TMI3113B SOT-23-5 C2889165 TMI(拓尔微) Datasheet=https://…/TMI3113B/3110169.html
+            C1 22uF C1206 C22367834  R1/R2 68kΩ R0603 C23231(基础库)  L1 FXL0530-2R2-M C177247
+nets:       VCC_IN → U1-1(EN) U1-4(IN) C1-2 H1-1
+            GND    → U1-2 C1-1 R2-1 H2-2 H1-2
+            $1N4   → U1-3(LX) L1-1
+            $1N6   → U1-5(FB) R1-1 R2-2 C2-1
+            VCC_OUT→ L1-2 R1-2 C2-2 H2-1
+```
+
+**这已经足够填参考卡片的「连接表」和「器件表」**，不需要任何图片。
+
+> 数据来源：`lib_Cbb.search/get` + `sch_Netlist.getNetlist('Protel2')`。
+> 注意 `Protel2` 是分组文本；`JLCEDA` 格式返回 JSON，但连接关系在 `components[].pins` 里，字段集合不同，不能混着解析。
+
+### A3. 看图（**只为人核对**，不是给 agent 读的）
+
+```powershell
 lceda-pro invoke --session <id> --code-file <本 skill 目录>/scripts/preview-cbb.js `
   --args '{"keyword":"降压","out":"<绝对路径>/ref-preview.png"}' --timeout 180000
 ```
 
-`preview-cbb.js` 的实测链路（客户端 4.1.126）：
+链路（实测）：`lib_Cbb.get` → `boards[0].schematic` 当图页引用 → `placeCbbSchematicPage` → `zoomToAllPrimitives` → `getCurrentRenderedAreaImage` → `saveFileToFileSystem`。
 
-```
-lib_Cbb.search → lib_Cbb.get
-  → boards[0].schematic 当作图页引用（实测：传它 placeCbbSchematicPage 返回 true）
-  → sch_PrimitiveComponent.placeCbbSchematicPage({libraryUuid, cbbUuid, uuid}, x, y)
-  → zoomToAllPrimitives → getCurrentRenderedAreaImage → sys_FileSystem.saveFileToFileSystem
-```
+只在需要**人工目检**时用；agent 的判断依据应当来自 A2 的数据。
 
-只想解析不想写：`--args '{"keyword":"降压","dryRun":true}'`。
-
-### A3. 库内覆盖是**窄**的（实测）
+### A4. 库内覆盖是**窄**的（实测）
 
 | 关键字 | 库内命中 |
 |---|---|
