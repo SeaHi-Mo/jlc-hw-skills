@@ -71,12 +71,14 @@
 
 1. **PowerShell 抓不到 stdout**：`$x = & lceda-pro …` 与 `… > out.txt` 都是空。必须 `| Out-String`，或 `Start-Process -Wait -RedirectStandardOutput`。（官方文档 §13 亦如此写）
 2. **只在工程目录内写文件**：`SYS_FileSystem` 受路径白名单约束，先 `getProjectsPaths()` 确认目标在其下。
-3. **不要自己算引脚坐标**：用 `SCH_SourcePin.getGeometry()` / `getAllPinsByPrimitiveId()` 读回。
-4. **批量分批**：一次 20–25 个元件，给超时留余量。
-5. **会话卫生**：脚本里 `open` 出来的会话必须 `session close --session <id> --destroy`，否则窗口堆积；**用户自己开的会话不许关**（关掉会丢未保存编辑）。
-6. **路径用正斜杠**（`C:/Users/...`），反斜杠在 shell/JSON 里易被吞。
-7. **`doc format` 必须带参**：不带 `--class-name` 会 dump 整个格式命名空间（几百个类型），一次输出就打爆上下文。
-8. **`doc api surface` 这种形态不存在**：`doc api` 只接受 `--search` / `--class-name` / `--method-name`，且 `--search` 与后两者互斥。
+3. **改名 / 删除类接口的返回值不可信**：实测 `modifyPcbName` 第一次返回 `true` 但名字没变（第 2 轮才落地），`deleteBoard` 返回 `false` 但板子确实没了。判据只有**回读**：发起 → 等 ≥1 s → `waitForReady` → 读回比对 → 不对就重试。
+4. **客户端自动生成的文档可能改不动名**：`Schematic1` 这类自动生成原理图，`modifySchematicName` 连续返回 `false`（开图页 + 等文档就绪都做过）。需要改名时改为自建文档再改。
+5. **不要自己算引脚坐标**：用 `SCH_SourcePin.getGeometry()` / `getAllPinsByPrimitiveId()` 读回。
+6. **批量分批**：一次 20–25 个元件，给超时留余量。
+7. **会话卫生**：脚本里 `open` 出来的会话必须 `session close --session <id> --destroy`，否则窗口堆积；**用户自己开的会话不许关**（关掉会丢未保存编辑）。
+8. **路径用正斜杠**（`C:/Users/...`），反斜杠在 shell/JSON 里易被吞。
+9. **`doc format` 必须带参**：不带 `--class-name` 会 dump 整个格式命名空间（几百个类型），一次输出就打爆上下文。
+10. **`doc api surface` 这种形态不存在**：`doc api` 只接受 `--search` / `--class-name` / `--method-name`，且 `--search` 与后两者互斥。
 
 ## 坐标系与单位
 
@@ -102,3 +104,4 @@
 - 旧文档建议 `--ext-uuid eda` 提权；当前 **默认就有权限**。
 - `createProject` 的 API remarks 说"不初始化任何文档"，但官方 CLI 示例显示 create+open 后已有 `Board1/Schematic1/Pcb1`（离线 `.eprj3` 场景）。**实测在线模式下确实为空**。
   → 结论：**创建后先枚举**（`getAllBoardsInfo()` / `getAllSchematicsInfo()`），有就改名、没有再创建，不要假设。
+
