@@ -98,6 +98,7 @@ async function searchDevices(keyword, limit) {
     footprint: x.footprintName || null,
     model3D: x.model3DName || null,
     description: x.description || null,
+    datasheet: (x.otherProperty && x.otherProperty['Datasheet']) || null,
     uuid: x.uuid,
     libraryUuid: x.libraryUuid,
   }));
@@ -129,6 +130,7 @@ try {
       symbol: x.symbolName || null,
       footprint: x.footprintName || null,
       description: x.description || null,
+      datasheet: (x.otherProperty && x.otherProperty['Datasheet']) || null,
       uuid: x.uuid,
       libraryUuid: x.libraryUuid,
     }));

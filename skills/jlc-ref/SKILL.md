@@ -65,6 +65,22 @@ lceda-pro invoke --session <id> --code-file <本 skill 目录>/scripts/find-ref.
 | 按 C 编号精确定位器件 | `{"lcsc":["C316459","C1525"]}` |
 | 看某模块详情（含 `boards[0].schematic`） | `{"cbbUuid":"<uuid>","libraryUuid":"<lib>"}` |
 
+器件结果里带 **`datasheet` 链接**（立创商城的 PDF 查看页），实测 `ME6211C33` 的四个变体各有独立链接：
+
+```
+ME6211C33M5G     C42754311  SOT-23-5  → https://item.szlcsc.com/datasheet/ME6211C33M5G/44847672.html
+ME6211C33M5G-N   C82942     SOT-23-5  → https://item.szlcsc.com/datasheet/ME6211C33M5G-N/84106.html
+ME6211C33R5G     C235316    SOT-353   → https://item.szlcsc.com/datasheet/ME6211C33R5G/235033.html
+ME6211C33U4AG-N  C428904    FBP4L     → https://item.szlcsc.com/datasheet/ME6211C33U4AG-N/424054.html
+```
+
+⚠️ 两个限制：
+
+1. **链接可能为空**（实测 `ME6211-18` 的 `Datasheet` 就是空串）——空就走 web 搜 `型号 datasheet pdf`。
+2. **链接是查看页，不是 PDF 正文**：抓这个 HTML 只能拿到标题（页面靠 JS 渲染）。它适合当**出处凭证**写进卡片；要读参数，用结果里的 `description`（已含输出电压/电流/PSRR 等）或去厂商官网找 PDF。
+
+同一器件不同**封装**的 datasheet 链接不同（上面 M5G 与 R5G 就不同），选型时按封装对号入座。
+
 返回里的 `description` 就是一份结构化参考设计：
 
 ```
