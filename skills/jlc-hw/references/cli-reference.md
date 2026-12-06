@@ -74,12 +74,13 @@
 3. **改名 / 删除类接口的返回值不可信**：实测 `modifyPcbName` 第一次返回 `true` 但名字没变（第 2 轮才落地），`deleteBoard` 返回 `false` 但板子确实没了。判据只有**回读**：发起 → 等 ≥1 s → `waitForReady` → 读回比对 → 不对就重试。
 4. **客户端自动生成的文档可能改不动名**：`Schematic1` 这类自动生成原理图，`modifySchematicName` 连续返回 `false`（开图页 + 等文档就绪都做过）。需要改名时改为自建文档再改。
 5. **不要调用会弹模态框的接口**：`eda.sys_Dialog.*`、`dmt_Project.copyProject`（客户端的"工程另存为"）、GUI 的另存为/导入导出。模态框会挡住编辑器，`invoke` 要等到 `--timeout` 才返回；要问用户请用宿主的提问工具。
-6. **不要自己算引脚坐标**：用 `SCH_SourcePin.getGeometry()` / `getAllPinsByPrimitiveId()` 读回。
-7. **批量分批**：一次 20–25 个元件，给超时留余量。
-8. **会话卫生**：脚本里 `open` 出来的会话必须 `session close --session <id> --destroy`，否则窗口堆积；**用户自己开的会话不许关**（关掉会丢未保存编辑）。
-9. **路径用正斜杠**（`C:/Users/...`），反斜杠在 shell/JSON 里易被吞。
-10. **`doc format` 必须带参**：不带 `--class-name` 会 dump 整个格式命名空间（几百个类型），一次输出就打爆上下文。
-11. **`doc api surface` 这种形态不存在**：`doc api` 只接受 `--search` / `--class-name` / `--method-name`，且 `--search` 与后两者互斥。
+6. **文档类 API 只作用于「当前打开的工程」**：`createProject` 新建出来的工程**不会自动切换**。`openProject(uuid)` 之后必须回读 `getCurrentProjectInfo().uuid === 目标 uuid`，否则后续 `getAllBoardsInfo` / 改名 / 删除全会落在用户正开着的工程上（已出过事故）。
+7. **不要自己算引脚坐标**：用 `SCH_SourcePin.getGeometry()` / `getAllPinsByPrimitiveId()` 读回。
+8. **批量分批**：一次 20–25 个元件，给超时留余量。
+9. **会话卫生**：脚本里 `open` 出来的会话必须 `session close --session <id> --destroy`，否则窗口堆积；**用户自己开的会话不许关**（关掉会丢未保存编辑）。
+10. **路径用正斜杠**（`C:/Users/...`），反斜杠在 shell/JSON 里易被吞。
+11. **`doc format` 必须带参**：不带 `--class-name` 会 dump 整个格式命名空间（几百个类型），一次输出就打爆上下文。
+12. **`doc api surface` 这种形态不存在**：`doc api` 只接受 `--search` / `--class-name` / `--method-name`，且 `--search` 与后两者互斥。
 
 ## 坐标系与单位
 
@@ -105,5 +106,6 @@
 - 旧文档建议 `--ext-uuid eda` 提权；当前 **默认就有权限**。
 - `createProject` 的 API remarks 说"不初始化任何文档"，但官方 CLI 示例显示 create+open 后已有 `Board1/Schematic1/Pcb1`（离线 `.eprj3` 场景）。**实测在线模式下确实为空**。
   → 结论：**创建后先枚举**（`getAllBoardsInfo()` / `getAllSchematicsInfo()`），有就改名、没有再创建，不要假设。
+
 
 

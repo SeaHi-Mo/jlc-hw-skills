@@ -81,140 +81,67 @@ ask_user_question({
 
 **只有工程名称要问**，其余全部按规则派生，不要再弹问题。
 
-## 第 3 步：创建工程，然后改名（改名要回读，不能信返回值）
+## 第 3 步：跑 `scripts/create-project.js`（不要自己写 JS）
 
-新工程自带 **1 块默认板**，板下自带 **1 个原理图 + 1 个 PCB + 1 个图页**。
+工程名来自第 1 步的提问结果，通过 `--args` 传入：
 
-### 3.1 两条实测铁律
+```powershell
+lceda-pro invoke --session <会话 id> `
+  --code-file <本 skill 目录>/scripts/create-project.js `
+  --args '{"name":"<用户给的工程名称>"}' `
+  --timeout 180000
+```
+
+- **不要自己拼 JavaScript**。脚本里已经包含：改名回读重试、自动生成件改不动名时的兜底重建、板名最后改、图纸四项校验。
+- `--timeout` 给到 `180000`：流程里有多次等待（每次改名后等 1.2 s + 工程树就绪），默认 60 s 常常不够。
+- 先干跑体检（只读，不建任何东西）：
+
+```powershell
+lceda-pro invoke --session <会话 id> --code-file <本 skill 目录>/scripts/create-project.js --args '{"name":"X","dryRun":true}'
+```
+
+返回当前工程名、现有板列表、当前图页的图纸四项——用来确认环境正常。
+
+### 返回结构
+
+| 字段 | 含义 |
+|---|---|
+| `projectUuid` | 新工程 UUID |
+| `boardCount` | 必须为 `1` |
+| `boardName` / `schName` / `pcbName` | 回读到的最终名字 |
+| `fallbackUsed` | 是否走了"自建原理图"兜底 |
+| `sheet` | `symbol` / `pageSize` / `border` / `showTitleBlock` |
+| `steps` | 每次 `renameVerify` 的轮次与返回值（排查用） |
+
+失败时 `invoke` 返回 `ok:false`，`message` 带 `[phase]` 前缀（`[openProject]`、`[renamePcb]`、`[verify]`…），照 phase 定位。
+
+### 3.1 脚本内置的两条实测铁律
 
 | 现象 | 实测（客户端 4.1.126） |
 |---|---|
-| **自动生成的 `Schematic1` 改名被硬拒** | `modifySchematicName` 连续 3 轮返回 `false`（开图页、等文档就绪都做了）→ 必须走 3.3 的兜底 |
+| **自动生成的 `Schematic1` 改名被硬拒** | `modifySchematicName` 连续 3 轮返回 `false`（开图页、等文档就绪都做了）→ 脚本自动走兜底 |
 | **改名返回值不可信** | `modifyPcbName` 第一次返回 `true` 但名字仍是 `PCB1`，第 2 轮才真正落地 |
 
-结论：**改名一律「发起 → 等 → 回读 → 重试」，不看返回值**。回读是唯一判据。
+所以脚本里**一律「发起 → 等 → 回读 → 重试」**，`renameVerify` 最多 4 轮，只认读回的名字。
 
-### 3.2 完整脚本
+### 3.2 兜底逻辑（脚本已实现）
 
-```javascript
-const NAME = '<用户给的工程名称>';
-const sleep = (ms) => new Promise(r => eda.sys_Timer.setTimeoutTimer('t' + Math.random(), ms, r));
-const waitTree = async () => { if (!(await eda.dmt_Project.waitForReady())) throw new Error('工程树未就绪'); };
-const openDoc = async (uuid) => {
-  const t = await eda.dmt_EditorControl.openDocument(uuid);
-  await eda.dmt_EditorControl.waitForDocumentReady(t);
-};
-
-// 改名 + 回读校验：不信返回值，只信读回的名字
-async function renameVerify(label, readName, renameFn, expect, rounds = 4) {
-  const returns = [];
-  for (let i = 1; i <= rounds; i++) {
-    if (((await readName()) || '').toLowerCase() === expect.toLowerCase()) {
-      return { label, ok: true, round: i - 1, name: await readName(), returns };
-    }
-    returns.push(await renameFn());        // 返回值只记录，不作为判据
-    await sleep(1200);                     // 异步落地延迟
-    await waitTree();
-    if (((await readName()) || '').toLowerCase() === expect.toLowerCase()) {
-      return { label, ok: true, round: i, name: await readName(), returns };
-    }
-  }
-  return { label, ok: false, name: await readName(), returns };
-}
-
-// 1. 建工程并打开
-const projectUuid = await eda.dmt_Project.createProject(NAME);
-if (!projectUuid) throw new Error('createProject 返回 undefined');
-await eda.dmt_Project.openProject(projectUuid);
-await waitTree();
-
-// 2. 枚举默认板
-const boards0 = (await eda.dmt_Board.getAllBoardsInfo()) || [];
-if (boards0.length !== 1) throw new Error('预期 1 块默认板，实际 ' + boards0.length + ' 块');
-const board0 = await eda.dmt_Board.getBoardInfo(boards0[0].name);
-let schUuid = board0.schematic.uuid;
-const pcbUuid = board0.pcb.uuid;
-const pageOf = async (u) => (await eda.dmt_Schematic.getSchematicInfo(u)).page[0].uuid;
-
-// 3. 原理图改名：先试默认件，被硬拒再走兜底
-await openDoc(await pageOf(schUuid));
-let schResult = await renameVerify(
-  'sch',
-  async () => (await eda.dmt_Schematic.getSchematicInfo(schUuid)).name,
-  () => eda.dmt_Schematic.modifySchematicName(schUuid, NAME + '-SCH'),
-  NAME + '-SCH'
-);
-
-let fallbackUsed = false;
-if (!schResult.ok) {
-  // —— 兜底（实测有效）：自建原理图改名第 1 轮就成功 → 删旧的 → 重新绑板 ——
-  fallbackUsed = true;
-  const oldSchUuid = schUuid;
-  const newSchUuid = await eda.dmt_Schematic.createSchematic();
-  if (!newSchUuid) throw new Error('createSchematic 失败');
-  await waitTree();
-  await openDoc(await pageOf(newSchUuid));
-  schResult = await renameVerify(
-    'sch',
-    async () => (await eda.dmt_Schematic.getSchematicInfo(newSchUuid)).name,
-    () => eda.dmt_Schematic.modifySchematicName(newSchUuid, NAME + '-SCH'),
-    NAME + '-SCH'
-  );
-  if (!schResult.ok) throw new Error('原理图改名失败（自建件也未落地）');
-  schUuid = newSchUuid;
-  await eda.dmt_Schematic.deleteSchematic(oldSchUuid).catch(() => false);
-  await waitTree();
-  // 重新绑板：PCB 会迁到新板，空壳的旧板随之消失
-  await eda.dmt_Board.createBoard(schUuid);
-  await waitTree();
-}
-
-// 4. PCB 改名（返回值不可信，靠回读；实测第 2 轮才落地）
-await openDoc(pcbUuid);
-const pcbResult = await renameVerify(
-  'pcb',
-  async () => (await eda.dmt_Pcb.getPcbInfo(pcbUuid)).name,
-  () => eda.dmt_Pcb.modifyPcbName(pcbUuid, NAME + '-PCB'),
-  NAME + '-PCB'
-);
-if (!pcbResult.ok) throw new Error('PCB 改名未落地');
-
-// 5. 板改名（放最后，前面的兜底可能已经换了板）
-const boards1 = (await eda.dmt_Board.getAllBoardsInfo()) || [];
-const oldBoardName = boards1[0].name;
-const readBoardName = async () => {
-  try { const b = await eda.dmt_Board.getBoardInfo(NAME); return b ? b.name : null; } catch (e) { return null; }
-};
-const boardResult = await renameVerify(
-  'board', readBoardName, () => eda.dmt_Board.modifyBoardName(oldBoardName, NAME), NAME
-);
-
-// 6. 回读最终结果
-await waitTree();
-const final = (await eda.dmt_Board.getAllBoardsInfo()) || [];
-const fb = final[0];
-return {
-  projectUuid,
-  boardCount: final.length,
-  boardName: fb && fb.name,
-  schName: fb && fb.schematic && fb.schematic.name,
-  pcbName: fb && fb.pcb && fb.pcb.name,
-  fallbackUsed,
-  steps: { sch: schResult, pcb: pcbResult, board: boardResult },
-};
+```
+默认原理图改名失败
+  → createSchematic() 新建
+  → 改名（自建件第 1 轮即可成功）
+  → deleteSchematic(旧)
+  → createBoard(新原理图) 重绑   ← PCB 自动迁到新板，空壳板消失
 ```
 
-方法名如有变动，先用 `lceda-pro doc api --search <关键词>` 核对，不要凭记忆改。
+`createBoard` 因此有两个合法用途：① 场景 B 加新板；② 这里的兜底重绑。**建工程的正常路径不用它。**
 
-### 3.3 什么时候会走兜底
+### 3.3 绝不要做的事
 
-| 情况 | 动作 |
-|---|---|
-| 默认原理图能改名 | 直接改名，`fallbackUsed=false`，最省事 |
-| 默认原理图**硬拒**（返回 `false` 且回读 3–4 轮不变） | 走兜底：`createSchematic()` → 改名 → `deleteSchematic(旧)` → `createBoard(新原理图)` → 空壳板消失 |
-| `getAllBoardsInfo()` 不是恰好 1 块 | **停下来用提问工具问用户**，不要自行创建或删除 |
-
-> `createBoard` 因此有两个合法用途：① 场景 B 给已有工程加新板；② 这里的兜底重绑。**建工程的正常路径不用它。**
+- ❌ 自己写一份 JS 绕过脚本（今天已经出过事故：脚本在错误的工程里改了真实项目的板名）
+- ❌ 用 `copyProject` 代替改名（会弹「工程另存为」模态框，且复制出的名字是 `<原名>_copy`）
+- ❌ 调用 `eda.sys_Dialog.*`（模态框挡住编辑器，`invoke` 卡到超时）
+- ❌ 在板数 ≠ 1 时自动增删板 —— 应该停下来、用提问工具问用户
 
 ## 第 4 步：验收（必须成立）
 
@@ -257,46 +184,21 @@ ask_user_question({
 })
 ```
 
-### 2. 建板并改名
+### 2. 跑 `scripts/add-board.js`（不要自己写 JS）
 
-```javascript
-const BOARD = '<用户给的新板名>';
-
-// 1. 无参建板：系统自动建一对原理图/PCB 并挂到新板下，返回自动生成的板名
-const autoName = await eda.dmt_Board.createBoard();
-if (!autoName) throw new Error('createBoard 返回 undefined');
-if (!(await eda.dmt_Project.waitForReady())) throw new Error('工程树未就绪');
-
-// 2. 取这一套的 uuid
-const b = await eda.dmt_Board.getBoardInfo(autoName);
-const schUuid = b.schematic && b.schematic.uuid;
-const pcbUuid = b.pcb && b.pcb.uuid;
-const pageUuid = b.schematic && b.schematic.page && b.schematic.page[0] && b.schematic.page[0].uuid;
-if (!schUuid || !pcbUuid || !pageUuid) throw new Error('新板缺少原理图/PCB/图页');
-
-// 3. 先改原理图（改名只对已打开的文档生效）
-const t1 = await eda.dmt_EditorControl.openDocument(pageUuid);
-await eda.dmt_EditorControl.waitForDocumentReady(t1);
-const schRenamed = await eda.dmt_Schematic.modifySchematicName(schUuid, BOARD + '-SCH');
-await eda.dmt_Project.waitForReady();
-
-// 4. 再改 PCB
-const t2 = await eda.dmt_EditorControl.openDocument(pcbUuid);
-await eda.dmt_EditorControl.waitForDocumentReady(t2);
-const pcbRenamed = await eda.dmt_Pcb.modifyPcbName(pcbUuid, BOARD + '-PCB');
-await eda.dmt_Project.waitForReady();
-
-// 5. 最后改板名（改名异步提交，中间不 waitForReady 第二次会返回 false）
-const boardRenamed = await eda.dmt_Board.modifyBoardName(autoName, BOARD);
-await eda.dmt_Project.waitForReady();
-
-// 6. 回读
-const after = await eda.dmt_Board.getBoardInfo(BOARD);
-return { boardRenamed, schRenamed, pcbRenamed,
-  boardName: after && after.name,
-  schName: after && after.schematic && after.schematic.name,
-  pcbName: after && after.pcb && after.pcb.name };
+```powershell
+lceda-pro invoke --session <会话 id> `
+  --code-file <本 skill 目录>/scripts/add-board.js `
+  --args '{"name":"<用户给的新板名>"}' `
+  --timeout 180000
 ```
+
+约束与 `create-project.js` 相同：不自己写 JS、`--timeout 180000`、失败看 `[phase]` 前缀。
+可用 `--args '{"name":"…","projectUuid":"<当前工程 uuid>"}'` 钉住目标工程，防止串工程。
+
+脚本会做：无参 `createBoard()` → 取新板的 schematic/pcb/page → 改名（含"自动生成件改不动名"的兜底）→ 板改名 → 校验板数 +1 与图纸四项。
+
+先干跑体检（只读）：`--args '{"name":"X","dryRun":true}'`，返回当前工程的板列表。
 
 ### 3. 验收
 
