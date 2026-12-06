@@ -279,7 +279,7 @@ ask_user_question({ "questions": [
   { "id": "page_module", "header": "电路模块",
     "question": "这个新图页负责哪块电路？（例如：电源、主控、接口保护、射频）" },
   { "id": "page_name", "header": "图页命名",
-    "question": "图页叫什么？建议「P<序号>-<模块名>」，例如 P2-电源；也可以直接用模块名。" }
+    "question": "图页叫什么？直接写功能名，例如「电源」「接口」「主控」——不要加 P1-/P2- 这类页码前缀。" }
 ]})
 ```
 
@@ -299,7 +299,7 @@ ask_user_question({ "questions": [
 ```powershell
 lceda-pro invoke --session <会话 id> `
   --code-file <本 skill 目录>/scripts/add-page.js `
-  --args '{"name":"P2-电源","module":"电源"}' `
+  --args '{"name":"电源","module":"电源"}' `
   --timeout 120000
 ```
 
@@ -340,9 +340,9 @@ lceda-pro invoke --session <会话 id> --code-file <本 skill 目录>/scripts/de
 ```json
 ask_user_question({ "questions": [
   { "id": "confirm_delete_page", "header": "删除图页",
-    "question": "确认删除图页「P2-电源」？该页上的电路会被一起删除，且不可恢复。图中其余图页不受影响。",
+    "question": "确认删除图页「电源」？该页上的电路会被一起删除，且不可恢复。图中其余图页不受影响。",
     "options": [
-      { "label": "确认删除 P2-电源", "description": "不可恢复；其余图页保留" },
+      { "label": "确认删除 电源", "description": "不可恢复；其余图页保留" },
       { "label": "取消", "description": "不做任何改动" } ] } ] })
 ```
 
@@ -358,7 +358,7 @@ ask_user_question({ "questions": [
 ```powershell
 lceda-pro invoke --session <会话 id> `
   --code-file <本 skill 目录>/scripts/delete-page.js `
-  --args '{"name":"P2-电源","confirmed":true}' `
+  --args '{"name":"电源","confirmed":true}' `
   --timeout 120000
 ```
 

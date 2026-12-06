@@ -5,7 +5,7 @@
  *
  * 用法：
  *   lceda-pro invoke --session <id> --code-file <skill>/scripts/add-page.js \
- *     --args '{"name":"P2-电源","module":"电源"}' --timeout 120000
+ *     --args '{"name":"电源","module":"电源"}' --timeout 120000
  *
  * 参数：
  *   name          图页名，必填（由 ask 问用户得到；不要自己编）

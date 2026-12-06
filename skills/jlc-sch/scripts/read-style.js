@@ -5,7 +5,7 @@
  *
  * 用法：
  *   lceda-pro invoke --session <id> --code-file <skill>/scripts/read-style.js \
- *     --args '{"pageName":"P2-5V转3V3"}' --timeout 90000
+ *     --args '{"pageName":"电源"}' --timeout 90000
  *   不给 pageName 就取当前打开的图页。
  *
  * 返回（全部是实测到的值，不做推测）：
