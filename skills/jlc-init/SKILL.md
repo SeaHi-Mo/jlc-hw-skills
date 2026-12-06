@@ -55,7 +55,7 @@ lceda-pro session list | Out-String
 
 ## 第 3 步：创建（先枚举，再决定新建还是改名）
 
-⚠️ 关键前提：`createProject` 的 remarks 说"不初始化任何文档"，但官方示例里 create+open 后已经带 `Board1/Schematic1/Pcb1`（离线 `.eprj3` 场景；在线模式实测为空）。
+⚠️ 关键前提：`createProject` 的 remarks 写"不初始化任何文档"，但**实测不成立**——`createProject` + `openProject` 之后，工程里已经有 `Schematic1` / `PCB1` / `Board1`。
 **所以不要假设，先枚举**：
 
 ```javascript
@@ -143,12 +143,25 @@ return {
 
 ## 坑
 
-1. **新建工程是否自带文档取决于运行模式**：在线模式实测为空；离线 `.eprj3` 场景官方示例直接带 `Board1/Schematic1/Pcb1`。**一律先枚举**，别硬编码"必须新建"。
+1. **`createProject` 会自动带默认文档**：实测 `createProject` + `openProject` 后工程里已有 `Schematic1` / `PCB1` / `Board1`（尽管 remarks 说"不初始化任何文档"）。**一律先枚举**——有就改名复用，没有才新建；否则会多出一套 `Schematic1_1` 之类的垃圾文档。
 2. **新建工程不会自动打开**：不 `openProject` 就继续建文档，会建到上一个工程里去。
 3. **改名只对已打开的文档生效**：不 `openDocument` + `waitForDocumentReady` 直接改名，返回 `false` 且没有任何报错提示。
 4. **`createSchematic(boardName)` 的参数是"所属板子"**，不是原理图名；想"原理图叫 X"必须用 `modifySchematicName`。
 5. **工程树是强制异步的**：创建/改名后立刻读会拿到旧值，先 `waitForReady()` 再回读。
 6. **工程内部名有字符限制**（仅 `a-zA-Z0-9-`）：中文名交给客户端派生；若 `createProject` 返回 `undefined`，改用 `NAME` 的 ASCII 化结果（非 `a-zA-Z0-9-` 一律替换为 `-`，压掉连续 `-`，去首尾 `-`）再试一次。
-7. **在线模式下删不掉工程**：`deleteProject` 恒返回 `false`（实测 `mode query` 为 `ONLINE` 时如此）。所以**不要建测试工程来验证**；验证只做回读。要清理请让用户在 GUI 里删。
+7. **工程节点本身在 ONLINE 模式下只读**（实测，`mode query` = `ONLINE`）：
+
+   | 调用 | 返回 | 实际效果 |
+   |---|---|---|
+   | `deleteProject(uuid)` | `false`（2–3 ms） | 没删 |
+   | `deleteProject(名称)` | `false` | 没删 |
+   | `modifyProjectFriendlyName(uuid, 新名)` | `false` | 名字没改 |
+   | `modifyProjectDescription(uuid, …)` | `false` | 没改 |
+   | `deleteSchematic(uuid)` / `deletePcb(uuid)` | `true` | **真的删掉了** |
+
+   试过的变量都无效：工程是否当前打开、是否已清空、传 UUID 还是名称、等 2 s / 8 s 后复查。**文档级能改，工程级不能。**
+
+   结论：建工程可以；**改工程名、删工程只能让用户在 GUI 或网页端做**。
+   另外**不要建测试工程来验证**——删不掉会留垃圾；验证只做回读。
 8. **脚本别写太长**：`--code` 受操作系统命令行长度限制（Windows 约 32 KB），超了直接 `ENAMETOOLONG` 且没有 JSON 信封。用 `--code-file`。
 9. **别在 skill 里写死任何本机路径**：工程位置、客户端安装路径都由用户环境决定，需要时从用户输入或 CLI 输出里取。
