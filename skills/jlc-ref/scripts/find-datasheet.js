@@ -125,11 +125,14 @@ try {
     query: { mpn: MPN || null, lcsc: LCSC || null },
     hasDatasheet: withDs.length > 0,
     needsWeb: withDs.length === 0,
+    /** 多封装时必须 ask 用户选一个，不许自己挑 */
+    needChoosePackage: multiPkg,
+    packageChoices: variants,
     hits,
     variants,
     warnings: [
       withDs.length < hits.length ? (hits.length - withDs.length) + ' 个变体没有 datasheet 链接' : null,
-      multiPkg ? '同型号涉及 ' + variants.length + ' 种封装（' + variants.map((v) => v.footprint).join(' / ') + '），规格书按封装各自独立，别混用' : null,
+      multiPkg ? '同型号涉及 ' + variants.length + ' 种封装（' + variants.map((v) => v.footprint).join(' / ') + '）：**必须 ask 用户选封装**，不同封装对应不同 LCSC 与规格书' : null,
       hits.some((h) => !h.params || Object.keys(h.params).length === 0) ? '个别变体的 description 为空 → params 为空，取参数时优先用 params 非空的那条' : null,
     ].filter(Boolean),
     note: withDs.length
