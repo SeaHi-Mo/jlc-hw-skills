@@ -19,9 +19,11 @@ description: >-
 
   | 通道 | 入口 | 首选场景 |
   |---|---|---|
-  | CLI | `lceda-pro`（国内）/ `easyeda-pro`（国际），配 `easyeda-cli` skill | 脚本化：开工程、导出网表/BOM/Gerber/STEP/截图 |
-  | bridge | `http://localhost:49620`，配 `easyeda-api` skill | 编辑器内 JS、扩展调试 |
+  | CLI | `lceda-pro`（国内）/ `easyeda-pro`（国际），客户端自带 | 脚本化：开工程、导出网表/BOM/Gerber/STEP/截图 |
+  | bridge | `http://localhost:49620`，客户端自带 | 编辑器内 JS、扩展调试 |
   | MCP | `lceda-pro --mcp http --port <n>` | 反复调用、不想每次起进程 |
+
+  探测脚本：`scripts/detect-eda-cli.ps1 -Text`（本套件自带，只读）。
 
 - **单位**：原理图 `0.01 inch`（10 mil）；PCB `1 mil`。两套单位混用是"图放歪了"的头号原因。
 - **PowerShell 陷阱**：`lceda-pro` 的 stdout 用 `$x = & …` 或 `> file` **抓不到**，必须 `| Out-String`。见 references。
@@ -53,7 +55,7 @@ description: >-
 
 ## 全局铁律
 
-1. **API 与命令一律现场查，绝不凭记忆**。API 事实查 `easyeda-api` 的 references；CLI 命令查本机 `lceda-pro --help` 与 `lceda-pro doc …`（客户端版本之间会变）。两处冲突时以本机 `doc` 为准。凭记忆写出来的名字通常"看起来对、跑起来 undefined"。
+1. **API 与命令一律现场查，绝不凭记忆**。API 与格式查本机 `lceda-pro doc api` / `doc format`，命令查 `--help`（客户端版本之间会变）。凭记忆写出来的名字通常"看起来对、跑起来 undefined"。
 2. **单位先确认再算**：原理图坐标是 `0.01 inch`（10 mil），PCB 坐标是 `1 mil`。混用单位是最常见的"图放歪了"根因。
 3. **先测量后布局**：符号引脚跨度、文字宽度一律现场读回（`getAllPinsByPrimitiveId`），不套用"0402 就是多少"的经验值。
 4. **程序说通了不算通**：EDA 返回 success 只代表调用没报错。验收必须是网表、DRC 报告、导出图、万用表读数这类**外部可核对**的东西。

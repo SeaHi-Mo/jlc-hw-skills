@@ -1,7 +1,7 @@
 ---
 name: jlc-sch
 description: >-
-  嘉立创EDA 原理图设计（设计正确性层面）。当要设计或大改原理图——搭电源树、排去耦、定复位与启动配置、加接口保护、跨页网络、标 NC——时使用。管"电路对不对、网表干不干净"；具体落图的 API 与元件摆放规则见 easyeda-schematic-drawing，本 skill 不重复。Trigger on: "画原理图", "改电路", "电源树", "去耦电容", "复位电路", "上拉电阻", "网络标签", "NC", "网表", "原理图检查"。
+  嘉立创EDA 原理图设计（设计正确性层面）。当要设计或大改原理图——搭电源树、排去耦、定复位与启动配置、加接口保护、跨页网络、标 NC——时使用。管"电路对不对、网表干不干净"，并给出落图的 8 步骨架与验收。Trigger on: "画原理图", "改电路", "电源树", "去耦电容", "复位电路", "上拉电阻", "网络标签", "NC", "网表", "原理图检查"。
 ---
 
 # jlc-sch · 原理图（设计正确性）
@@ -17,8 +17,8 @@ description: >-
 | 关注点 | 去哪 |
 |---|---|
 | 电路设计对不对（电源、去耦、保护、配置） | **本 skill** |
-| 怎么把图落到画布上（API、坐标、摆放 R1–R12、文字不压盖） | `easyeda-schematic-drawing` |
-| API 签名、单位、执行环境限制 | `easyeda-api` |
+| 怎么把图落到画布上（API、坐标、摆放规则、文字不压盖） | 本 skill 下方「落图」+ 本机 `lceda-pro doc api` |
+| API 签名、单位、执行环境限制 | 本机 `lceda-pro doc api --search <关键词>` |
 
 先想清楚"要画什么"，再调 API。**先画后想**的返工成本是重画整页。
 
@@ -57,9 +57,20 @@ description: >-
 - 不用的引脚显式标 NC（不是"放着不管"）——评审和网表都要能区分"故意不接"与"漏接"。
 - DNP 件在 BOM 里标注，不要靠"位号不贴"口头约定。
 
-## 落图
+## 落图（8 步，API 事实以本机 `doc` 为准）
 
-按 `easyeda-schematic-drawing` 的 8 步走（建页 → 放件 → 读引脚 → 写线 → 标签/符号 → 位号 → 标题栏 → 验收）。两条最容易忘：
+下面是验证过的一套骨架；换客户端版本后先用 `lceda-pro doc api --search <关键词>` 核对方法名再跑。
+
+1. **建页**：`dmt_Schematic.createSchematicPage(schUuid)` → `modifySchematicPageName(pageUuid,'名字')` → `openDocument(pageUuid)`
+2. **放件**：`lib_Device.search(mpn)` 取 `{libraryUuid, uuid}` → `sch_PrimitiveComponent.create(dev, x, y, undefined, rot, false, true, true)`
+3. **读引脚**：`getAllPinsByPrimitiveId(id)` —— 这一步产出后面所有坐标，**绝不假设符号尺寸**
+4. **写线**：`sch_PrimitiveWire.create([x1,y1,x2,y2,…])`，中间节点**不传 net**
+5. **标签/符号**：`sch_PrimitiveAttribute.createNetLabel(x,y,net)`、`sch_PrimitiveComponent.createNetFlag('AnalogGround'|'Power', net, x, y, rot)`
+6. **位号**：`c.toAsync().setState_Designator('R101'); await done()`
+7. **标题栏**：`modifySchematicPageTitleBlock(true, { Drawed:{value:'…'}, Version:{value:'V1.0'} })`（作用于当前打开页）
+8. **验收**：网表 + 导出 PNG 目检（见下）
+
+两条最容易忘：
 
 - 位号默认是 `R?`/`C?`，必须 `setState_Designator` 显式设置，否则十个元件十个 `R?`。
 - 电源/地符号 rotation：`0` 朝下 / `90` 朝左 / `180` 朝上，放反会压到相邻引脚上。

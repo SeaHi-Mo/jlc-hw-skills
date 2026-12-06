@@ -30,7 +30,7 @@ description: >-
 | BOM | 贴片用料 | 见 `jlc-bom` |
 | 装配图（可选） | 人工核对 | 极性件方向未标 |
 
-> 导出接口的准确方法名与参数查 `easyeda-api`（本 skill 不重复）。**导出后必须逐层打开看**，打包成功不等于内容正确。
+> 导出接口的准确方法名与参数：`lceda-pro doc api --search gerber`（或 `--search export`）。**导出后必须逐层打开看**，打包成功不等于内容正确。
 
 ## 层对齐核对
 

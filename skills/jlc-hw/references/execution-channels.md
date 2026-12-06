@@ -1,11 +1,11 @@
 # 执行通道：CLI / bridge / MCP
 
-三条通道都能让 agent 操作编辑器，选哪条**只看任务形态**，不要混用。
+三条通道都是**客户端自带的能力**，不依赖任何外部 skill。选哪条只看任务形态。
 
 | 通道 | 入口 | 适合 | 不适合 |
 |---|---|---|---|
-| **CLI**（`easyeda-cli` skill） | 可执行文件 `lceda-pro`（国内）/ `easyeda-pro`（国际） | 脚本化、批处理：开工程、读写 Source API、导出网表/BOM/Gerber/STEP/截图、会话管理 | 需要实时人工交互调试 |
-| **bridge**（`easyeda-api` skill） | `http://localhost:49620` | 编辑器内 JS、扩展开发调试、事件式交互 | 无人值守批处理（依赖人手把窗口开着） |
+| **CLI** | 可执行文件 `lceda-pro`（国内）/ `easyeda-pro`（国际） | 脚本化、批处理：开工程、读写 Source API、导出网表/BOM/Gerber/STEP/截图、会话管理 | 需要实时人工交互调试 |
+| **bridge** | `http://localhost:49620` | 编辑器内 JS、扩展开发调试、事件式交互 | 无人值守批处理（依赖人手把窗口开着） |
 | **MCP** | `lceda-pro --mcp http --port <n>` | 把编辑器能力挂成 agent 工具 | 需要自己管端口与生命周期 |
 
 ## 首选 CLI
@@ -13,10 +13,10 @@
 **顺序固定**：探测 → 探活 → 看帮助 → 再动手。
 
 ```powershell
-# 1. 探测安装（easyeda-cli skill 自带脚本，只读）
-powershell -NoProfile -ExecutionPolicy Bypass -File "$HOME\.agents\skills\easyeda-cli\scripts\detect-easyeda-cli.ps1" -Text
+# 1. 探测安装 + 版本 + 端点状态（本套件自带脚本，只读）
+powershell -NoProfile -ExecutionPolicy Bypass -File skills/jlc-hw/scripts/detect-eda-cli.ps1 -Text
 
-# 2. 探活：JSON，connected=false 表示端点活着但编辑器没开
+# 2. 探活：connected=false 表示端点活着但编辑器没开
 & lceda-pro doctor | Out-String
 
 # 3. 命令一律现场发现，不凭记忆
@@ -46,23 +46,17 @@ powershell -NoProfile -ExecutionPolicy Bypass -File "$HOME\.agents\skills\easyed
 - 要在同一进程里**反复调用**且不想每次 fork 进程 → MCP。
 - 三条都要"先确认环境再动手"，不允许直接调用。
 
-## 与 easyeda-api 的分工
+## API 事实源
 
-`easyeda-api` 是 API 事实源（类名、方法签名、枚举、文件格式）。CLI 的 `doc` 命令族能在**本机版本**上查同一批东西：
+本套件不维护 API 目录。API 与格式一律查**本机客户端**，它跟着版本走：
 
 ```powershell
-& lceda-pro doc api --search <keyword> | Out-String   # 找 API
-& lceda-pro doc format --search <keyword> | Out-String # 找格式类型
-& lceda-pro format validate <file> | Out-String        # 校验自己写出来的 eprj3 源文本
-```
-
-`doc api` 的真实用法（实测 `--help`）：
-
-```
-lceda-pro doc api                                    # 列出 eda 命名空间下所有类
-lceda-pro doc api --search createBoard               # 按关键字找类/方法
-lceda-pro doc api --class-name DMT_Board             # 列某个类的方法
-lceda-pro doc api --class-name DMT_Board --method-name createBoard   # 看单个方法
+& lceda-pro doc api                                   # 列出 eda 命名空间下所有类
+& lceda-pro doc api --search createBoard              # 按关键字找类/方法
+& lceda-pro doc api --class-name DMT_Board            # 列某个类的方法
+& lceda-pro doc api --class-name DMT_Board --method-name createBoard   # 看单个方法
+& lceda-pro doc format --search netlist               # 找格式类型
+& lceda-pro format validate <file> | Out-String       # 校验自己写出来的 eprj3 源文本
 ```
 
 `--search` 与 `--class-name` / `--method-name` **互斥**，不要组合。`doc api surface` 这种写法不存在（会报 `DOC_QUERY_FAILED`）——所以先 `--help`，别推演参数形态。
@@ -73,4 +67,4 @@ lceda-pro doc api --class-name DMT_Board --method-name createBoard   # 看单个
 & lceda-pro --search netlist | Out-String   # 列 doc.api / doc.format / session.* 等匹配命令
 ```
 
-**两处冲突时以 `doc`（本机版本）为准**——`easyeda-api` 的参考可能落后于客户端版本。
+需要离线翻阅时，官方文档站：<https://prodocs.easyeda.com/>（文档是产品的一部分，不是 skill）。

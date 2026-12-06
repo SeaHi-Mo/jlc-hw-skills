@@ -45,7 +45,7 @@ await eda.lib_LibrariesList.getAllLibrariesList();
 await eda.lib_Symbol.get(symbolUuid);
 ```
 
-> 签名与返回结构以 `easyeda-api` 为准。搜索命中多条时，**逐条看封装名与 LCSC 号**再选，不要取第一条。
+> 签名与返回结构：`lceda-pro doc api --search device`。搜索命中多条时，**逐条看封装名与 LCSC 号**再选，不要取第一条。
 
 ## 封装校验（放置后必做）
 

@@ -25,7 +25,7 @@ const result = await eda.pcb_Drc.check();
 // 结果按类型分组看，别逐条滚
 ```
 
-> 参数与返回结构以 `easyeda-api` 为准。
+> 参数与返回结构：`lceda-pro doc api --search DRC` / `--class-name <类名>`。
 
 ## 分类处理
 

@@ -1,7 +1,7 @@
 ---
 name: jlc-pcb
 description: >-
-  嘉立创EDA PCB 布局布线。当要把原理图变成可制造的 PCB——定板框与安装孔、层叠、功能分区、电源与地、走线与过孔、丝印与测试点、天线净空——时使用。管"布通且布得对"，不重复 API 细节（见 easyeda-api）。关键约束：PCB 坐标单位是 1mil；层参数必须用 EPCB_LayerId 枚举；修改已有图元必须走 toAsync 模式。Trigger on: "画PCB", "布局", "布线", "板框", "层叠", "过孔", "铜皮", "丝印", "测试点", "天线净空", "布不通"。
+  嘉立创EDA PCB 布局布线。当要把原理图变成可制造的 PCB——定板框与安装孔、层叠、功能分区、电源与地、走线与过孔、丝印与测试点、天线净空——时使用。管"布通且布得对"。关键约束：PCB 坐标单位是 1mil；层参数必须用 EPCB_LayerId 枚举；修改已有图元必须走 toAsync 模式。方法名以本机 `lceda-pro doc api` 为准。Trigger on: "画PCB", "布局", "布线", "板框", "层叠", "过孔", "铜皮", "丝印", "测试点", "天线净空", "布不通"。
 ---
 
 # jlc-pcb · 布局布线
@@ -28,7 +28,7 @@ const a = prim.toAsync();
 a.setState_X(newX); a.setState_Y(newY); a.done();
 ```
 
-> 完整签名、层枚举、可用图元类型查 `easyeda-api`。
+> 完整签名、层枚举、可用图元类型：`lceda-pro doc api --search <关键词>` / `--class-name <类名>`。
 
 ## 1. 板框与结构
 
