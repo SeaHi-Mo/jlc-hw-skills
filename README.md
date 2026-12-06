@@ -96,6 +96,10 @@ API 与文件格式的事实源是本机客户端的 `doc` 命令族（`lceda-pr
 | [skills/jlc-init/scripts/add-board.js](skills/jlc-init/scripts/add-board.js) | 同工程内加板并改名（同样的兜底与防护） |
 | [skills/jlc-init/scripts/check-project.ps1](skills/jlc-init/scripts/check-project.ps1) | 工程体检：客户端可用性 + 17 项校验（命名/归属/板数/图纸四项/游离文档），exit 0 才算通过 |
 | [skills/jlc-init/scripts/check-project.js](skills/jlc-init/scripts/check-project.js) | 上面那个体检的 invoke 层实现，也可直接 `--code-file` 调用 |
+| [skills/jlc-init/scripts/launch-eda.ps1](skills/jlc-init/scripts/launch-eda.ps1) | `jlc-init` 自带的启动器副本（不跨 skill 引用） |
+| [skills/jlc-sch/references/schematic-sheet.md](skills/jlc-sch/references/schematic-sheet.md) | `jlc-sch` 自带的图纸规范副本（不跨 skill 引用） |
+
+> **每个 skill 自包含**：脚本与 references 都在自己目录下，互不引用。用户只装 `jlc-sch` 时，它不会去读 `jlc-hw` 的文件。代价是少量重复——`launch-eda.ps1`、`schematic-sheet.md` 各有一份副本。
 
 外部权威文档：官方 AI 版 CLI 文档 <https://prodocs.easyeda.com/storage/texts/api/guide/cli-for-ai.md>。
 **冲突时以本机 `lceda-pro --help` 与 `lceda-pro doc` 为准**——官方文档也会滞后于客户端版本。

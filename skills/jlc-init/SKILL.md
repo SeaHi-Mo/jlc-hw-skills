@@ -12,7 +12,7 @@ description: >-
 - 需要一块干净的空工程（只要骨架：工程 + 原理图 + PCB，不含电路）
 
 **不做**：往已有工程里加原理图/PCB（那是 `jlc-sch` / `jlc-pcb` 的事）。
-命令细节见 `jlc-hw` 的 `references/cli-reference.md`。
+本 skill 自带所需全部文件，**不依赖其它 skill**。命令速查：`lceda-pro --help`、`lceda-pro session list`、`lceda-pro doc api --search <关键词>`。
 
 > ## ⛔ 硬门禁：没问到工程名称，不许建
 >
@@ -24,7 +24,7 @@ description: >-
 ## 第 0 步：确保客户端在运行（可自动启动）
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File <本 skill 上级 jlc-hw>/scripts/launch-eda.ps1 -Text
+powershell -NoProfile -ExecutionPolicy Bypass -File <本 skill 目录>/scripts/launch-eda.ps1 -Text
 ```
 
 幂等：**有 alive 会话就复用，没有才启动**（默认开可见窗口；`-Mode headless` 开隐藏窗口），启动后轮询到「已连通 + 有 alive 会话」才返回。输出里会给出 `sessionId`，后续 `invoke --session <那个 id>`。

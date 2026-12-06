@@ -86,7 +86,7 @@ description: >-
 - `@Project Name`、`@Schematic Name`、`@Page Name`、`@Page No`、`@*.Date` 是派生只读——想改标题栏上的名字，去改**原理图名或工程名**。
 - 每项写入必须带 `showTitle` / `showValue`（布尔），缺一抛 `INVALID_PARAM`。
 
-完整字段表与实测回读样例：`jlc-hw/references/schematic-sheet.md`。
+完整字段表与实测回读样例（本 skill 自带）：`references/schematic-sheet.md`。
 
 ## 验收（不通过不许进 PCB）
 
