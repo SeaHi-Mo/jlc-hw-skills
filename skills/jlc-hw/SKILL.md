@@ -35,6 +35,21 @@ description: >-
 - **PowerShell 陷阱**：`lceda-pro` 的 stdout 用 `$x = & …` 或 `> file` **抓不到**，必须 `| Out-String`。见 references。
 
 
+## 自带脚本索引
+
+本套件的动作都已固化，**不要自己现写 JS 或拼命令**——脚本里封装了改名回读重试、兜底重建、工程切换安全闸、异步轮询这些实测坑。
+
+| 脚本 | 平台 | 作用 | 在哪用 |
+|---|---|---|---|
+| `jlc-hw/scripts/detect-eda-cli.ps1` | Windows | 只读探测：发行版、可执行文件、版本、端点连通性 | 首次接触 / 排障 |
+| `jlc-hw/scripts/launch-eda.ps1` | Windows | 幂等启动客户端，确保有 alive 会话，返回 sessionId | 每轮开工 |
+| `jlc-init/scripts/create-project.js` | 跨平台（编辑器内执行） | 建工程 + 改默认板 / 原理图 / PCB 命名（含兜底、回读重试、图纸校验、dryRun） | `jlc-init` 第 3 步 |
+| `jlc-init/scripts/add-board.js` | 跨平台 | 同工程内新增一块板并改名（同样的兜底与防护） | `jlc-init` 场景 B |
+| `jlc-init/scripts/check-project.js` | 跨平台 | 17 项只读体检（invoke 层，返回 `ok` / `checks` / `failures`） | `jlc-init` 第 4 步；任意阶段复查 |
+| `jlc-init/scripts/check-project.ps1` | Windows | 体检外壳：验客户端与 alive 会话 → 调上面的 js → `exit 0/1` | `jlc-init` 第 4 步 |
+
+路径都相对各自的 skill 目录（`jlc-hw` / `jlc-init`），随 skill 一起分发。`.ps1` 仅 Windows，`.js` 与宿主 OS 无关。
+
 ## 全流程与出口判据
 
 每个阶段都有**硬验收**。验收不过，不进入下一阶段——回到本阶段修，不要"先往下走再回头补"。
