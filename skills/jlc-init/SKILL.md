@@ -29,6 +29,8 @@ powershell -NoProfile -ExecutionPolicy Bypass -File <本 skill 上级 jlc-hw>/sc
 
 幂等：**有 alive 会话就复用，没有才启动**（默认开可见窗口；`-Mode headless` 开隐藏窗口），启动后轮询到「已连通 + 有 alive 会话」才返回。输出里会给出 `sessionId`，后续 `invoke --session <那个 id>`。
 
+> 该脚本**仅 Windows**（PowerShell 5.1+）。macOS/Linux 用等价命令：`lceda-pro doctor` → `lceda-pro session list` → 没会话就 `lceda-pro open`。
+
 手动等价命令（脚本不做的事就这几条）：
 
 ```powershell
@@ -161,7 +163,7 @@ lceda-pro invoke --session <会话 id> --code-file <本 skill 目录>/scripts/cr
 pwsh -NoProfile -File <本 skill 目录>/scripts/check-project.ps1 -Text
 ```
 
-（Windows PowerShell 5.1 也能跑，但 5.1 传不了 `--args`，只能按**当前打开的工程**检查；要指定 `-ExpectName` / `-ProjectUuid` 请用 `pwsh` 7。）
+（Windows PowerShell 5.1 也能跑，但 5.1 传不了 `--args`，只能按**当前打开的工程**检查；要指定 `-ExpectName` / `-ProjectUuid` 请用 `pwsh` 7。该包装脚本**仅 Windows**；macOS/Linux 直接 `invoke` 那个 `.js`，看返回里的 `value.ok` 与 `value.failures`。）
 
 体检覆盖 17 项，逐项给 ✓/✗，并打印失败项 id：
 

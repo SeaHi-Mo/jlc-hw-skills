@@ -24,6 +24,7 @@ description: >-
   | MCP | `lceda-pro --mcp http --port <n>` | 反复调用、不想每次起进程 |
 
   探测脚本：`scripts/detect-eda-cli.ps1 -Text`（本套件自带，只读）。
+  ⚠️ 本套件的 `*.ps1` **仅限 Windows（PowerShell 5.1+）**；macOS/Linux 请按 `references/cli-reference.md#平台与脚本` 里的命令序列手动执行。`jlc-init/scripts/*.js` 与宿主 OS 无关。
   启动客户端：`scripts/launch-eda.ps1 -Text`（幂等：有 alive 会话就复用，没有就启动并轮询到可用；`-Mode headless` 开隐藏窗口）。
   ⚠️ `doctor.connected=true` ≠ 有可用会话——窗口关掉后会话是 `status:closed`，判定看 `session list`。
 

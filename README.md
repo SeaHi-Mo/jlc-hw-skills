@@ -16,6 +16,15 @@
 
 通道怎么选、各自坑在哪：见 [skills/jlc-hw/references/execution-channels.md](skills/jlc-hw/references/execution-channels.md)。
 
+## 平台支持
+
+| 项 | 说明 |
+|---|---|
+| 客户端 | 跨平台（Windows / macOS / Linux），可执行文件分别为 `lceda-pro.exe` / `lceda-pro` |
+| **本套件的辅助脚本** | **仅 Windows**：`*.ps1`，需 PowerShell 5.1+（部分功能需 `pwsh` 7） |
+| 业务脚本 | `skills/jlc-init/scripts/*.js` 是**跨平台**的（在编辑器里跑，与宿主 OS 无关） |
+| macOS / Linux | 脚本不可用，请按各 SKILL.md 里的命令序列手动执行 `lceda-pro`；等价命令见 [cli-reference.md](skills/jlc-hw/references/cli-reference.md#平台与脚本) |
+
 ## 安装
 
 ```bash

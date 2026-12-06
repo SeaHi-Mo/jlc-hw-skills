@@ -18,6 +18,15 @@ Works with [JLCEDA](https://lceda.cn/) (EasyEDA Pro; 嘉立创EDA专业版 in Ch
 
 How to choose a channel, and what bites on each: [execution-channels.md](skills/jlc-hw/references/execution-channels.md).
 
+## Platform support
+
+| Item | Notes |
+|---|---|
+| Client | Cross-platform (Windows / macOS / Linux); executable is `lceda-pro.exe` / `lceda-pro` |
+| **Helper scripts in this suite** | **Windows only**: `*.ps1`, requires PowerShell 5.1+ (some paths need `pwsh` 7) |
+| Task scripts | `skills/jlc-init/scripts/*.js` are **cross-platform** (they run inside the editor, independent of the host OS) |
+| macOS / Linux | Scripts do not apply; follow the command sequences in each SKILL.md and drive `lceda-pro` yourself — equivalents in [cli-reference.md](skills/jlc-hw/references/cli-reference.md#平台与脚本) |
+
 ## Install
 
 ```bash

@@ -73,6 +73,31 @@
 
 脚本运行环境：探测/启动/体检脚本用 PowerShell 5.1+ 都行；但**传 `--args` 必须用 `pwsh` 7**——Windows PowerShell 5.1 交给原生程序时会吞掉 JSON 里的引号，CLI 直接报 `INVALID_ARGS: --args is not valid JSON`（实测）。5.1 下要么省略 `--args` 走默认值，要么改用 pwsh。
 
+## 平台与脚本
+
+本套件的 `*.ps1`（探测 / 启动 / 体检）**仅限 Windows + PowerShell 5.1+**；`skills/jlc-init/scripts/*.js` 在编辑器里跑，**与宿主 OS 无关，跨平台**。
+
+macOS / Linux 上请直接敲命令，等价序列如下：
+
+```bash
+L=lceda-pro                       # 国际版是 easyeda-pro
+$L doctor                          # 端点状态
+$L session list                    # 找 status=alive 的会话
+$L open                            # 没有会话时开一个，返回 sessionId
+$L session close --session <id> --destroy   # 用完关掉自己开的会话
+
+# 建工程 / 加板（JS 跨平台）
+$L invoke --session <id> --code-file skills/jlc-init/scripts/create-project.js \
+  --args '{"name":"电源模块 V2"}' --timeout 180000
+
+# 体检
+$L invoke --session <id> --code-file skills/jlc-init/scripts/check-project.js \
+  --args '{"expectName":"电源模块 V2"}'
+# 看返回里的 value.ok / value.failures；非 0 退出码在 bash 下不会自动给，需要自己判
+```
+
+> Windows PowerShell 5.1 传 `--args` 会吞引号（`INVALID_ARGS`），要用 `pwsh` 7；bash / zsh 没这个问题。
+
 ## 启动客户端
 
 `lceda-pro open` 就是这个客户端的可执行文件本身——**它既能启 GUI，也能执行 CLI**；不带 `--path` 开空编辑器，`--headless true` 开隐藏窗口，返回 `sessionId`。
