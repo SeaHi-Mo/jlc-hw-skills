@@ -117,29 +117,51 @@ function extractComponentBlocks(text) {
 }
 
 try {
-  const out = { ok: true, editorVersion };
+  const out = { ok: true, editorVersion, write: false };
 
   // ── 1.（可选）定位并放置模块 ───────────────────────────────────
   if (!PARSE_ONLY) {
-    if (!KEYWORD) throw new Error('MISSING_ARG —— 给 keyword/lcsc，或用 parseOnly:true 读当前页');
     phase = 'locateCbb';
-    const hits = await searchCbb(KEYWORD);
-    if (!hits.length) throw new Error('库内没有匹配「' + KEYWORD + '」的复用模块（→ 走 web 检索）');
-    const cbb = hits[0];
+    let cbb = null;
+    if (args.cbbUuid) {
+      // 精确锁定：把 scan-cbb 命中（或 find-ref 拿到）的模块直接读出来
+      cbb = { uuid: String(args.cbbUuid).trim(), libraryUuid: args.libraryUuid ? String(args.libraryUuid).trim() : undefined };
+    } else {
+      if (!KEYWORD) throw new Error('MISSING_ARG —— 给 keyword / lcsc / cbbUuid，或 parseOnly:true 读当前页');
+      const hits = await searchCbb(KEYWORD);
+      if (!hits.length) throw new Error('库内没有匹配「' + KEYWORD + '」的复用模块（→ 走 web 检索）');
+      // lcsc 精确优先：避免只取搜索第一条（那可能是 scan 已判为不合格的料）
+      if (args.lcsc) {
+        const want = String(args.lcsc).trim().toLowerCase();
+        cbb = hits.find((h) => String(h.name || '').toLowerCase().startsWith(want + '-')) || null;
+        if (!cbb) {
+          throw new Error('关键字「' + KEYWORD + '」的命中里没有 ' + args.lcsc +
+            '（可选：' + hits.map((h) => h.name).join(', ') + '）');
+        }
+      } else {
+        cbb = hits[0];
+      }
+    }
 
     phase = 'cbbDetail';
     const detail = await eda.lib_Cbb.get(cbb.uuid, cbb.libraryUuid);
     if (!detail) throw new Error('取不到模块详情');
     out.cbb = {
-      name: detail.name || cbb.name,
+      name: detail.name || cbb.name || null,
       cbbUuid: cbb.uuid,
       libraryUuid: detail.libraryUuid || cbb.libraryUuid,
       description: detail.description || null,
     };
 
     if (DESC_ONLY) return out;   // 只要文字描述，不落图
+    if (args.noPlace === true) { // 明确不落图：只回模块信息
+      out.placed = false;
+      out.note = 'noPlace:true —— 只返回模块信息，未落图';
+      return out;
+    }
 
-    phase = 'place';
+    phase = 'place';   // 下面这一步会改工程
+    out.write = true;  // 告诉调用方这是写操作
     const proj = await eda.dmt_Project.getCurrentProjectInfo();
     if (!proj || !proj.uuid) throw new Error('当前没有打开的工程 —— 先建一个一次性工程');
     const schs = (await eda.dmt_Schematic.getAllSchematicsInfo()) || [];
@@ -148,14 +170,30 @@ try {
     if (!pages.length) throw new Error('当前原理图没有图页');
     const tabId = await eda.dmt_EditorControl.openDocument(pages[0].uuid);
     if (!tabId || !(await eda.dmt_EditorControl.waitForDocumentReady(tabId))) throw new Error('图页没打开');
-    const board = (detail.boards || [])[0];
-    if (!board || !board.schematic) throw new Error('模块里没有可放置的原理图');
-    const placed = await eda.sch_PrimitiveComponent.placeCbbSchematicPage(
-      { libraryUuid: out.cbb.libraryUuid, cbbUuid: cbb.uuid, uuid: board.schematic }, 200, 200
-    );
-    if (!placed) throw new Error('placeCbbSchematicPage 返回 false');
-    await sleep(2000);
-    out.placed = true;
+
+    // 幂等护栏：这一页如果已经放过同名复用模块，就不再放第二次（否则电路会叠两份）
+    let already = false;
+    try {
+      const before = await eda.sch_Netlist.getNetlist('Protel2');
+      const name = out.cbb.name || '';
+      already = name ? new RegExp('Reuse Block\\s*\\r?\\n\\s*' + name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).test(String(before)) : false;
+    } catch (e) { /* 读不到就按未放置处理 */ }
+
+    if (already) {
+      out.placed = false;
+      out.reusedExisting = true;
+      out.note = '当前页已存在该复用模块，跳过放置（避免重复叠电路）';
+    } else {
+      phase = 'place';
+      const board = (detail.boards || [])[0];
+      if (!board || !board.schematic) throw new Error('模块里没有可放置的原理图');
+      const placed = await eda.sch_PrimitiveComponent.placeCbbSchematicPage(
+        { libraryUuid: out.cbb.libraryUuid, cbbUuid: cbb.uuid, uuid: board.schematic }, 200, 200
+      );
+      if (!placed) throw new Error('placeCbbSchematicPage 返回 false');
+      await sleep(2000);
+      out.placed = true;
+    }
   }
 
   // ── 2. 读成数据 ───────────────────────────────────────────────

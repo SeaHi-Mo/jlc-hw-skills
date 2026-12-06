@@ -88,20 +88,51 @@ async function searchCbb(keyword, limit) {
   throw new Error('CBB 搜索失败（重试 4 次）：' + ((lastErr && lastErr.message) || lastErr));
 }
 
-async function searchDevices(keyword, limit) {
-  const raw = (await eda.lib_Device.search(keyword)) || [];
-  return raw.slice(0, limit).map((x) => ({
-    name: x.name,
-    lcsc: x.supplierId || null,
-    manufacturer: x.manufacturer || null,
+/**
+ * 统一器件映射。
+ * 注意：lib_Device.search 返回的顶层字段（supplierId/footprintName/…）在
+ * lib_Device.getByLcscIds 的返回里**不存在**，直接按顶层取会得到一片 null（实测缺陷）。
+ * 所以统一从 otherProperty 取，两条路径输出结构一致。
+ */
+function mapDevice(x) {
+  const op = x.otherProperty || {};
+  return {
+    name: op['Manufacturer Part'] || x.name || null,
+    lcsc: op['Supplier Part'] || x.supplierId || null,
+    manufacturer: op['Manufacturer'] || x.manufacturer || null,
     symbol: x.symbolName || null,
-    footprint: x.footprintName || null,
+    footprint: op['Supplier Footprint'] || null,          // 短封装名，如 SOT-23-5
+    footprintFull: x.footprintName || null,               // 库内完整封装名
     model3D: x.model3DName || null,
-    description: x.description || null,
-    datasheet: (x.otherProperty && x.otherProperty['Datasheet']) || null,
+    description: op['Description'] || x.description || null,
+    partClass: op['JLCPCB Part Class'] || null,
+    datasheet: op['Datasheet'] || null,
     uuid: x.uuid,
     libraryUuid: x.libraryUuid,
-  }));
+  };
+}
+
+async function searchDevices(keyword, limit) {
+  const raw = (await eda.lib_Device.search(keyword)) || [];
+  return raw.slice(0, limit).map(mapDevice);
+}
+
+/** getByLcscIds 的返回字段不全 → 逐个 lib_Device.get 补全 */
+async function devicesByLcsc(lcscs) {
+  const raw = (await eda.lib_Device.getByLcscIds(lcscs)) || [];
+  const out = [];
+  for (const x of raw) {
+    let full = null;
+    try { full = await eda.lib_Device.get(x.uuid, x.libraryUuid); } catch (e) { /* 补全失败就用原对象 */ }
+    const prop = (full && full.property) || {};
+    const merged = Object.assign({}, x, {
+      otherProperty: prop.otherProperty || x.otherProperty || {},
+      name: (full && full.name) || x.name,
+      libraryUuid: (full && full.libraryUuid) || x.libraryUuid,
+    });
+    out.push(mapDevice(merged));
+  }
+  return out;
 }
 
 try {
@@ -122,18 +153,7 @@ try {
   // ── 模式 B：按 C 编号取器件 ────────────────────────────────────
   if (LCSCS.length > 0) {
     phase = 'deviceByLcsc';
-    const raw = (await eda.lib_Device.getByLcscIds(LCSCS)) || [];
-    out.devices = raw.map((x) => ({
-      name: x.name,
-      lcsc: x.supplierId || null,
-      manufacturer: x.manufacturer || null,
-      symbol: x.symbolName || null,
-      footprint: x.footprintName || null,
-      description: x.description || null,
-      datasheet: (x.otherProperty && x.otherProperty['Datasheet']) || null,
-      uuid: x.uuid,
-      libraryUuid: x.libraryUuid,
-    }));
+    out.devices = await devicesByLcsc(LCSCS);
   }
 
   // ── 模式 C：关键字搜 CBB ───────────────────────────────────────

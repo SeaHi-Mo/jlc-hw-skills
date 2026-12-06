@@ -63,12 +63,6 @@ function parseParams(desc) {
   return out;
 }
 
-/** ME6211C33M5G-N_C82942 → { base: 'ME6211C33', pkgSuffix: 'M5G-N' }（粗归组用） */
-function baseMpn(name) {
-  const n = String(name || '').split('_')[0];
-  const m = n.match(/^([A-Za-z]+\d+[A-Za-z]*)/);
-  return m ? m[1] : n;
-}
 
 try {
   if (!MPN && !LCSC) throw new Error('MISSING_ARG —— 给 mpn 或 lcsc');
@@ -98,10 +92,10 @@ try {
     const productUrl = m ? ('https://item.szlcsc.com/' + m[1] + '.html') : null;
     return {
       name: x.name,
-      base: baseMpn(x.name),
       lcsc: x.supplierId || null,
       manufacturer: x.manufacturer || '',
       footprint: x.footprintName || op['Supplier Footprint'] || null,
+      footprintFamily: String(x.footprintName || op['Supplier Footprint'] || '').split('_')[0] || null,
       datasheet: ds,
       productUrl,
       params: parseParams(x.description),
@@ -112,15 +106,16 @@ try {
 
   const withDs = hits.filter((h) => h.datasheet);
 
-  // 按封装归组：同型号不同封装 → 规格书各自独立
+  // 按**封装族**归组（SOT-23-5_…-BR 与 SOT-23-5_…-BL 属同一族），
+  // 一个封装族通常对应一份规格书；族内仍是不同变体。
   const byFootprint = {};
   for (const h of hits) {
-    const key = h.footprint || '(未知封装)';
+    const key = h.footprintFamily || '(未知封装)';
     (byFootprint[key] = byFootprint[key] || []).push(h);
   }
   const variants = Object.entries(byFootprint).map(([footprint, items]) => ({
     footprint,
-    parts: items.map((i) => ({ name: i.name, lcsc: i.lcsc, datasheet: i.datasheet })),
+    parts: items.map((i) => ({ name: i.name, lcsc: i.lcsc, datasheet: i.datasheet, productUrl: i.productUrl })),
   }));
   const multiPkg = variants.length > 1;
 
@@ -134,7 +129,8 @@ try {
     variants,
     warnings: [
       withDs.length < hits.length ? (hits.length - withDs.length) + ' 个变体没有 datasheet 链接' : null,
-      multiPkg ? '同型号有多 ' + variants.length + ' 种封装，规格书按封装各自独立，别混用' : null,
+      multiPkg ? '同型号涉及 ' + variants.length + ' 种封装（' + variants.map((v) => v.footprint).join(' / ') + '），规格书按封装各自独立，别混用' : null,
+      hits.some((h) => !h.params || Object.keys(h.params).length === 0) ? '个别变体的 description 为空 → params 为空，取参数时优先用 params 非空的那条' : null,
     ].filter(Boolean),
     note: withDs.length
       ? 'datasheet 是立创商城查看页（不是 PDF 正文）：可作出处凭证，参数用 hits[].params；引脚/时序去厂商 PDF'

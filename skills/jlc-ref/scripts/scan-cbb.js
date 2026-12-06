@@ -10,9 +10,9 @@
  * 参数：
  *   need        自然语言需求（中文/英文都行）：电压、电流、功能词随便写
  *   keywords    可选，直接指定要扫的库内关键词（数组）；不给则按 need 自动展开
- *   limit       返回条数，默认 8
+ *   limit       返回条数，默认 8（每条带 1–1.5KB description；只要理由时给 2–3）
  *   perKeyword  每个关键词取多少条，默认 20（扫得全一点再去重排序）
- *   browse      true 时忽略 need，直接全库扫描（分页拉取，最多 200 条）
+ *   browse      true 时忽略 need，用空关键字扫一遍全库（单次拉取，不分页；库目前只有个位数模块）
  *
  * 返回：
  *   parsed      从 need 里解析出的指标 { vin, vout, iout, functions[] }
@@ -258,6 +258,14 @@ try {
     };
   }).sort((a, b) => b.score - a.score).slice(0, LIMIT);
 
+  // 全负分等于没找到：别让 agent 把"全是超范围"当成命中
+  const allNegative = hits.length > 0 && hits.every((h) => h.score <= 0);
+  const note = hits.length === 0
+    ? '库内没有匹配候选 —— 按 SKILL 的阶段 B 去 web 检索（datasheet / 参考设计 / 开源工程）'
+    : (allNegative
+      ? '候选全部为负分（参数不符/功能不匹配）—— 视为未命中，按 SKILL 的阶段 B 去 web 检索'
+      : null);
+
   return {
     ok: true,
     editorVersion,
@@ -266,7 +274,7 @@ try {
     keywordsTried: tried,
     totalCandidates: seen.size,
     hits,
-    note: hits.length ? null : '库内没有匹配候选 —— 按 SKILL 的阶段 B 去 web 检索（datasheet / 参考设计 / 开源工程）',
+    note,
   };
 } catch (e) {
   throw new Error('[' + phase + '] ' + ((e && e.message) || e));

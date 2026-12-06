@@ -15,7 +15,6 @@
  *   x, y           放置坐标，默认 200, 200（单位 10mil）
  *   out            PNG 输出绝对路径，**截图模式必填**
  *   dryRun=true    只解析不做任何写入：返回命中的模块、图页引用与将放置的坐标
- *   requireMatch   true 时，没有搜索结果直接报错（默认：报错）
  *
  * 实测链路（客户端 4.1.126）：
  *   lib_Cbb.search → lib_Cbb.get → boards[0].schematic 当图页引用
@@ -68,6 +67,10 @@ async function searchCbb(keyword) {
 }
 
 try {
+  // 参数校验放在最前，避免把参数错误标到 [project] 阶段
+  phase = 'args';
+  if (!DRY && !OUT) throw new Error('MISSING_ARG:out —— 截图模式必须给 PNG 输出绝对路径（或 dryRun:true 只看不动）');
+
   // ── 1. 定位模块 ────────────────────────────────────────────────
   phase = 'locateCbb';
   let cbb = null;
@@ -112,9 +115,6 @@ try {
   if (DRY) {
     return { dryRun: true, editorVersion, cbb: info, target, plan: { x: X, y: Y } };
   }
-
-  if (!OUT) throw new Error('MISSING_ARG:out —— 截图模式必须给 PNG 输出绝对路径（或用 dryRun:true 只看不动）');
-  if (args.requireMatch === false) { /* 无意义，保留兼容 */ }
 
   // ── 3. 落图 ───────────────────────────────────────────────────
   phase = 'place';

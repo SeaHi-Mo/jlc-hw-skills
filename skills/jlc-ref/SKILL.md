@@ -14,7 +14,27 @@ description: >-
 
 **不做**：器件选型（`jlc-lib`）、画图（`jlc-sch`）。
 
-## 核心策略：**CLI 三步走完，web 才是兜底**
+## 前置：先拿到一个会话
+
+本 skill 的脚本都要通过 `lceda-pro invoke --session <id>` 跑。`<id>` 这么来：
+
+```powershell
+lceda-pro session list | Out-String          # 找 status=alive 的那条
+```
+
+没有 alive 会话就启动一个（本 skill 不自带启动器，用 `jlc-hw` 的；没装就用下面的原生命令）：
+
+```powershell
+lceda-pro open | Out-String                  # 开一个编辑器，返回 sessionId
+```
+
+⚠️ 三个环境事实：
+
+- **必须用 pwsh 7** 传 `--args`；Windows PowerShell 5.1 会吞 JSON 引号（`INVALID_ARGS`）。
+- CLI 的 stdout 用 `$x = & lceda-pro …` **抓不到**，必须 `| Out-String`。
+- `session close` 后会话仍会以 `status:closed` 留在列表里，不代表没关成功。
+
+## 核心策略：**CLI 走完 A1–A5，web 才是兜底**
 
 ```
 需求
@@ -41,7 +61,8 @@ lceda-pro invoke --session <id> --code-file <本 skill 目录>/scripts/scan-cbb.
 
 - `need` 自然语言写，电压/电流/功能词随便写（`12V→5V`、`降到`、`500mA`、`buck` 都识别）
 - 返回 `parsed`（vin / vout / iout / 功能）+ `hits`（按匹配度排序，每条带 `reasons`）
-- 其它：`keywords` 直接指定搜索词、`perKeyword` 每词取多少、`browse:true` 全库扫
+- **`parsed.iout` 单位已归一为 A**（`500mA → 0.5`；`2A → 2`）
+- 其它参数：`limit`（默认 8；每条带 1–1.5KB description，只要理由就给 2–3）、`keywords` 直接指定搜索词、`perKeyword`、`browse:true` 扫全库
 
 实测（`12V 输入降到 5V，2A 输出`）：
 
@@ -62,7 +83,8 @@ lceda-pro invoke --session <id> --code-file <本 skill 目录>/scripts/find-data
 # 已知立创编号：--args '{"lcsc":"C82942"}'
 ```
 
-返回每个变体的 **`datasheet` 链接** + 从 `description` 拆出的 `params` + 按封装归组。
+返回每个变体的 **`datasheet` / `productUrl`** + 从 `description` 拆出的 `params`；
+`variants` 按**封装族**归组（`SOT-23-5_…-BR` 与 `…-BL` 同族）。
 
 实测 `ME6211C33`（四个变体，各有独立规格书）：
 
@@ -73,7 +95,7 @@ lceda-pro invoke --session <id> --code-file <本 skill 目录>/scripts/find-data
 | ME6211C33R5G | C235316 | SOT-353 | `…/ME6211C33R5G/235033.html` |
 | ME6211C33U4AG-N | C428904 | FBP4L | `…/ME6211C33U4AG-N/424054.html` |
 
-参数（同一型号这几个变体一致）：`工作电压 6V / 输出电压 3.3V / 输出电流 500mA / PSRR 70dB@1kHz / 固定输出`。
+参数（这三个变体一致；注意 `ME6211C33M5G` 那条 `description` 为空 → `params:{}`）：`工作电压 6V / 输出电压 3.3V / 输出电流 500mA / PSRR 70dB@1kHz / 固定输出`。
 
 ⚠️ 三条限制：
 
@@ -109,21 +131,31 @@ lceda-pro invoke --session <id> --code-file <本 skill 目录>/scripts/find-ref.
 
 ### A4. 读成数据（**agent 用这个**，不是看图）
 
+> ⚠️ **这是写操作**：脚本会把模块电路**放进当前工程的第一页**再读网表。所以：
+> - 必须在**一次性工程**里跑（用 `jlc-init` 的 `create-project.js` 建一个）；
+> - 同一页重复跑会叠电路 —— 脚本已做幂等护栏（发现页内已有同名 `Reuse Block` 就跳过放置）；
+> - 只想拿文字的用 `descriptionOnly`，想只解析现有页面的用 `parseOnly`。
+
 ```powershell
+# 用 scan-cbb 命中的那颗（强烈建议带 lcsc 锁定，否则默认取搜索第一条，可能是低分料）
 lceda-pro invoke --session <id> --code-file <本 skill 目录>/scripts/read-cbb.js `
-  --args '{"keyword":"降压"}' --timeout 180000
+  --args '{"keyword":"降压","lcsc":"C841384"}' --timeout 180000
+
+# 也可以直接给模块 uuid（scan/find-ref 返回里的 uuid）
+--args '{"cbbUuid":"68d7…","libraryUuid":"0819…"}'
 ```
 
 | 字段 | 内容 |
 |---|---|
-| `description` | 功能 / 关键参数 / 接口 / 供电 / 封装 / 应用要点 |
+| `cbb` | 模块名 / uuid / 自带 description |
 | `components[]` | 位号、型号、封装、**LCSC**、厂家、`datasheet` URL、BOM 分类 |
-| `nets[]` | 每个网络名 + 挂在它上面的引脚（`位号-脚号 型号-引脚名`） |
+| `nets[]` | 网络名 + 引脚（三段：`位号-脚号 型号-引脚名 电气类型`，如 `U1-1 TMI3113B-EN Passive`） |
+| `placed` / `reusedExisting` / `write` | 是否真落了图、是否因已存在而跳过、是否写操作 |
 
 实测样例（TMI3113B）：8 个器件、5 个网络，`VCC_IN → U1-1(EN) U1-4(IN) C1-2 H1-1` 这种精度，
 **足够填参考卡片的「连接表」和「器件表」，不需要任何图片**。
 
-其它模式：`{"keyword":"…","descriptionOnly":true}` 只要文字；`{"parseOnly":true}` 只解析当前页。
+其它模式：`{"descriptionOnly":true}` 只要文字不落图；`{"noPlace":true}` 不落图只回模块信息；`{"parseOnly":true}` 只解析当前页。
 
 ### A5. 看图（**只为人核对**）
 
@@ -135,17 +167,22 @@ lceda-pro invoke --session <id> --code-file <本 skill 目录>/scripts/preview-c
 落图链路（实测）：`lib_Cbb.get` → `boards[0].schematic` 当图页引用 → `placeCbbSchematicPage`
 → `zoomToAllPrimitives` → `getCurrentRenderedAreaImage` → `saveFileToFileSystem`。
 
-**写操作**，只在一次性工程里跑；agent 的判断依据应来自 A4 的数据。
+**同样是写操作**，只在一次性工程里跑；agent 的判断依据应来自 A4 的数据。
 
 ### A6. 库内覆盖是**窄**的（实测）
 
+全库（`browse:true`）目前只有 **5 个**复用模块，**全是降压 DC-DC**：
+`TMI3113B` / `LMR33630ADDAR` / `EA8212T6R` / `AP62250Z6-7` / `MP1476GTF-Z`。
+
 | 需求 | 库内命中 |
 |---|---|
-| 降压 / MOS | ✅ |
+| 降压 DC-DC | ✅ 仅此一类 |
+| MOS / 负载开关 | ❌（搜"MOS"的命中来自描述里的 "MOSFET" 字样，是假阳性，且分数全负） |
 | LDO / 晶振 / RS485 / 电平转换 | ❌ |
 | 升压（5V→12V 1A）/ 锂电池充电 1A | ❌（按功能扫无候选） |
 
 **命中是意外之喜，落空是常态**——落空就直接进阶段 B，别为找库内模块反复换词。
+`scan-cbb` 在"命中全是负分"时也会给 `note` 提示转 web，别只看 `hits` 非空就以为找到了。
 
 ## 阶段 B：web 检索（T1–T4）—— **最后兜底**
 
@@ -241,4 +278,7 @@ jlc-ref（参考卡片） ──→ jlc-lib（器件清单、LCSC 号）
 5. **参考设计是另一个封装**：QFN 与 LQFP 电源脚分布常不同，照抄会连错。
 6. **两个"来源"其实同源**：A 站转载 B 站，标成两个来源等于没验证。
 7. **拿 AI 生成的电路当参考**：模型会编出"看起来合理"的接法，必须回 datasheet 核实。
-8. **落图脚本是写操作**：`preview-cbb.js` 会往当前工程第一页放电路，只在一次性工程里跑。
+8. **落图脚本都是写操作**：`read-cbb.js`（A4）和 `preview-cbb.js`（A5）都会往当前工程第一页放电路，只在一次性工程里跑。`read-cbb` 有幂等护栏（页内已有同名 `Reuse Block` 就跳过），但**别拿它当只读工具**。
+9. **器件库里混着用户自建料**：会有 `C9900015251`（无 datasheet）、名字就叫"MP1471降压芯片"、或 `TPS54302DDCR_C316459` 这种带 `_C` 后缀的条目。按名字当型号去搜 datasheet 会搜空——先看 `lcsc` 与 `manufacturer` 是否可信。
+10. **`session close` 之后会话仍以 `status:closed` 留在列表里**（只是不再 alive），别以为没关成功又开一个。
+11. **`limit` 直接决定上下文占用**：`scan-cbb` 默认 8 条、每条带 1–1.5KB description，一次约 12KB；只要看理由就给 `limit 2–3`。

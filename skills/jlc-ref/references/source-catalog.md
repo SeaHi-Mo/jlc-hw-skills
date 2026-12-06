@@ -13,16 +13,20 @@
 
 | 关键字 | 命中 |
 |---|---|
-| 降压 / MOS | ✅ |
+| 降压 DC-DC | ✅（全库仅 5 个模块，全是降压：TMI3113B / LMR33630ADDAR / EA8212T6R / AP62250Z6-7 / MP1476GTF-Z） |
+| MOS / 负载开关 | ❌（"MOS" 的命中来自降压描述里的 "MOSFET" 字样，假阳性且分数全负） |
 | LDO / 晶振 / RS485 / 电平转换 | ❌ |
+| 升压 / 锂电池充电 | ❌ |
 
-→ 命中率不高，**落空就进 web**，别为找库内模块反复换词。
+→ 命中率不高，**落空就进 web**，别为找库内模块反复换词。完整覆盖表见 `SKILL.md` A6（此处不重复，避免两份分叉）。
 
-**读成数据（agent 的首选）**
+**读成数据（agent 用，注意是写操作：会落图）**
 
 ```powershell
-lceda-pro invoke --session <id> --code-file scripts/read-cbb.js --args '{"keyword":"降压"}'
+lceda-pro invoke --session <id> --code-file scripts/read-cbb.js --args '{"keyword":"降压","lcsc":"C841384"}'
 ```
+
+`lcsc` 用来锁定 scan-cbb 命中的那颗；不传则取搜索第一条（可能是低分料）。
 
 拿到 `description` / `components[]`（位号、型号、封装、LCSC、厂家、**datasheet URL**、BOM 分类）/ `nets[]`（网络名 + 引脚）。
 实测 TMI3113B 模块：8 个器件、5 个网络，含 `VCC_IN → U1-1(EN) U1-4(IN) C1-2 H1-1` 这类精确连接。
