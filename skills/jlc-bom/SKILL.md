@@ -56,6 +56,26 @@ BOM 位号集合  −  可买料号集合   = 无法下单（必须为空，DNP 
 - 同值不同封装的阻容尽量统一封装（全 0402 或全 0603），减少料号。
 - 0Ω 电阻可用跳线焊盘替代（省一个料号，但要确认电流）。
 
+### 价格：CLI 里拿不到（实测）
+
+`lceda-pro doc api --search price` 与 `--search 价格` **都是 0 命中**；器件属性
+（`lib_Device.search` 的 `otherProperty`）只有型号、封装、参数、LCSC、datasheet、BOM 分类，
+**没有价格、没有库存**。
+
+能拿到的只有：
+
+| 想要 | CLI 能给的 |
+|---|---|
+| 料号 | `Supplier Part`（C 编号） |
+| 一键下单页 | `PCB_ManufactureData.getComponentsOrderUrl()` → 价格/库存在那个页面算 |
+| BOM 文件 | `sch_ManufactureData.getBomFile('BOM','csv'\|'xlsx')` |
+
+**所以成本估算不能由 agent 凭空算**：
+
+1. 别在 BOM 里写"估算单价"——CLI 没有数据源，写出来就是编的。
+2. 要报价就把 `getComponentsOrderUrl()` 的链接给用户，让他在下单页看阶梯价。
+3. 只报**结构性成本因素**（料号种类、基础库/扩展库占比、DNP 数量），这些能从 BOM 数据直接数出来。
+
 ## 验收
 
 - [ ] 三个等式全部成立
