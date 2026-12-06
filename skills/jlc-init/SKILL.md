@@ -1,7 +1,7 @@
 ---
 name: jlc-init
 description: >-
-  新建嘉立创EDA 工程，或给已有工程新增一块板：先用 ask 问名称 → 建好并把板/原理图/PCB 按名派生。EN: new project, create project, add board, jlc-init
+  新建嘉立创EDA 工程，或在已有工程里加板/加图页：先用 ask 问名称 → 按名派生。EN: new project, create project, add board, add page, jlc-init
 ---
 
 # jlc-init · 新建硬件工程
@@ -239,6 +239,59 @@ lceda-pro invoke --session <会话 id> `
 > ⚠️ **新板自带的原理图同样是"自动生成的"**：如果它改名也被硬拒（见 3.3），用同一套兜底——`createSchematic()` 改名 → 删旧 → `createBoard(新原理图)` 重绑。别硬试。
 >
 > ⚠️ **实现状态**：步骤 2–6 用到的接口（`getBoardInfo` 结构、三个改名 API、异步改名需回读）均已验证；但"`createBoard()` 无参自动建一对原理图/PCB"来自官方示例，**本机未端到端实测**。首次实操时确认 `getBoardInfo` 的 `schematic`/`pcb` 是否非空；若为空，改为"先建文档再 `createBoard(schUuid, pcbUuid)`"并回来更新本节。
+
+## 场景 C：在同一原理图下新建图页（多图页 = 多个电路模块）
+
+一块板常用多个图页承载不同模块（电源、主控、接口…）。**图页命名必须问用户**，不要自己起。
+
+### 1. 一次 ask 问两件事
+
+```json
+ask_user_question({ "questions": [
+  { "id": "page_module", "header": "电路模块",
+    "question": "这个新图页负责哪块电路？（例如：电源、主控、接口保护、射频）" },
+  { "id": "page_name", "header": "图页命名",
+    "question": "图页叫什么？建议「P<序号>-<模块名>」，例如 P2-电源；也可以直接用模块名。" }
+]})
+```
+
+规则：
+
+| 情况 | 动作 |
+|---|---|
+| 用户给了名字 | 直接用，不重复问 |
+| 只给了模块、没给名字 | 按 `P<下一个序号>-<模块>` 派生，并在报告里回显"我按规则命名为 X，可改" |
+| 两个都没给 | **停下**，不许自己起名（同工程名规则） |
+| 宿主没有提问工具 | 用文字问并结束本轮，别猜 |
+
+**两个问题在一次调用里问完**，不要拆成两轮。
+
+### 2. 跑 `scripts/add-page.js`
+
+```powershell
+lceda-pro invoke --session <会话 id> `
+  --code-file <本 skill 目录>/scripts/add-page.js `
+  --args '{"name":"P2-电源","module":"电源"}' `
+  --timeout 120000
+```
+
+- 省略 `schematicUuid` 时要求工程里**恰好 1 个原理图**；有多个必须在 args 里指定（脚本报错时会列出可选 uuid）。
+- 脚本做：重名检查 → `createSchematicPage()` → 异步入树轮询 → `modifySchematicPageName()` + 回读重试 → 图纸四项校验 → 图页数 +1 校验。
+- 先干跑看现状：`--args '{"name":"X","dryRun":true}'` → 返回当前原理图的图页列表。
+
+### 3. 验收
+
+- [ ] `ok` 为真，`pageName` 与用户给的名字一致（不区分大小写）
+- [ ] `pageCount` = 改前 **+1**
+- [ ] `sheet`：`Sheet-Symbol_A4` / `A4` / `border=1` / `showTitleBlock=true`
+- [ ] `pages` 列表里能看到新页，且旧页没被动过
+
+### 坑
+
+1. **图页名不能在同一原理图下重名**——脚本会先查并直接报错（列出已有页名）。
+2. **新建后工程树异步**，立刻读常常读不到 → 脚本已轮询等待，别自己再写一遍。
+3. **改名返回值不可信**，只认回读（同原理图/PCB 改名）。
+4. **多图页 ≠ 多原理图**：图页挂在同一个原理图下；跨原理图请用 `add-board.js` 或直接新建原理图。
 
 ## 工程级的删除 / 重命名：只能手动作业
 

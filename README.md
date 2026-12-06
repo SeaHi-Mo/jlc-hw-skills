@@ -94,6 +94,7 @@ API 与文件格式的事实源是本机客户端的 `doc` 命令族（`lceda-pr
 | [skills/jlc-hw/scripts/launch-eda.ps1](skills/jlc-hw/scripts/launch-eda.ps1) | 幂等启动客户端：有会话就复用，没有就启动并轮询到可用 |
 | [skills/jlc-init/scripts/create-project.js](skills/jlc-init/scripts/create-project.js) | 建工程 + 改默认板/原理图/PCB 命名（含兜底重建、回读重试、图纸校验、dryRun） |
 | [skills/jlc-init/scripts/add-board.js](skills/jlc-init/scripts/add-board.js) | 同工程内加板并改名（同样的兜底与防护） |
+| [skills/jlc-init/scripts/add-page.js](skills/jlc-init/scripts/add-page.js) | 同一原理图下新建图页并命名（重名检查、异步入树轮询、图纸校验、dryRun） |
 | [skills/jlc-init/scripts/check-project.ps1](skills/jlc-init/scripts/check-project.ps1) | 工程体检：客户端可用性 + 17 项校验（命名/归属/板数/图纸四项/游离文档），exit 0 才算通过 |
 | [skills/jlc-init/scripts/check-project.js](skills/jlc-init/scripts/check-project.js) | 上面那个体检的 invoke 层实现，也可直接 `--code-file` 调用 |
 | [skills/jlc-init/scripts/launch-eda.ps1](skills/jlc-init/scripts/launch-eda.ps1) | `jlc-init` 自带的启动器副本（不跨 skill 引用） |

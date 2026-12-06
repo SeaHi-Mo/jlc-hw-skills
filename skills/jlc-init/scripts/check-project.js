@@ -157,6 +157,16 @@ try {
           'A4 的理论尺寸，10mil 单位');
         add('sheet.regions', sheet.xRegions === 6 && sheet.yRegions === 4, '6x4 分区', sheet.xRegions + 'x' + sheet.yRegions);
 
+        // 所有图页（多图页工程每页一个模块）都必须合规
+        const bad = [];
+        for (const p of pages) {
+          const s = p.uuid === pageUuid ? sheet : await readSheet(p.uuid);
+          if (s.symbol !== 'Sheet-Symbol_A4' || s.pageSize !== 'A4' || String(s.border) !== '1' || s.showTitleBlock !== true) {
+            bad.push(p.name);
+          }
+        }
+        add('sheets.allPagesCompliant', bad.length === 0, '所有图页均为 A4 + 边框 + 明细表', bad.length ? bad.join(', ') : 'all');
+
         // ── 3. 残留文档：板上文档之外不该还有原理图/PCB ──────────────
         phase = 'strays';
         const allSch = (await eda.dmt_Schematic.getAllSchematicsInfo()) || [];
