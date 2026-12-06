@@ -90,13 +90,20 @@ try {
   const hits = raw.slice(0, LIMIT).map((x) => {
     const op = x.otherProperty || {};
     const datasheet = op['Datasheet'] || null;
+    const ds = datasheet && String(datasheet).trim() ? String(datasheet).trim() : null;
+    // 立创商城商品页用的是内部商品 id：datasheet 链接形如
+    //   https://item.szlcsc.com/datasheet/<型号>/84106.html  →  商品页 https://item.szlcsc.com/84106.html
+    // 商品页上有参数表、数据手册 PDF 下载链接（价格是否可见未验证）
+    const m = ds ? ds.match(/\/datasheet\/[^/]+\/(\d+)\.html/) : null;
+    const productUrl = m ? ('https://item.szlcsc.com/' + m[1] + '.html') : null;
     return {
       name: x.name,
       base: baseMpn(x.name),
       lcsc: x.supplierId || null,
       manufacturer: x.manufacturer || '',
       footprint: x.footprintName || op['Supplier Footprint'] || null,
-      datasheet: datasheet && String(datasheet).trim() ? String(datasheet).trim() : null,
+      datasheet: ds,
+      productUrl,
       params: parseParams(x.description),
       description: x.description || null,
       bomClass: op['JLCPCB Part Class'] || null,
