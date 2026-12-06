@@ -55,7 +55,30 @@ description: >-
 | 走线 | 水平/垂直直角；不穿器件体、不穿引脚 | 两模块均无斜线 |
 | 位号 | 类型缩写+序号（`LDO1`/`C1`/`R3`/`U3`/`D4`/`USB1`），全工程唯一 | 两模块合并后无重号 |
 | 未用引脚 | 必须 No-Connect | A：LDO1.NC；B：USB1.SBU1、SBU2 |
-| 电源/地符号 | `Power` / `Ground` 类；地一律 `Ground-GND` | 两模块共 12 个地符号，全是 GND |
+| 电源符号 | **一律 `VCC` 符号**（`createNetFlag('Power', <网络名>)` → `Power-VCC`），各电源只用**网络名**区分，不换符号 | 规范：符号统一，改名即可 |
+| 地符号 | 一律 `Ground-GND`（模拟地才用 `AnalogGround`/`AGND`） | 两模块共 12 个地符号，全是 GND |
+| 网络命名 | 见下表「电源网络命名」 | 规范 |
+
+#### 电源网络命名
+
+| 电源来源 | 网络名 | 符号 |
+|---|---|---|
+| USB 电源正输入 | **`VBUS`** | `VCC` |
+| 电池 | **`VBAT`** | `VCC` |
+| 可调宽压 DC 输入 | **`VIN`** | `VCC` |
+| 内部固定轨（5V / 3.3V 等） | `+5V` / `3V3`（沿用电压名） | `VCC` |
+
+- **符号永远用 VCC**，只改符号上的网络名；不要因为 5V 就换成 `Power-5V`、也不要自造 `VIN5V` 这类名字。
+- 判断依据是"电从哪来"：插 USB 叫 `VBUS`，接电池叫 `VBAT`，接宽压 DC 叫 `VIN`；过了一级稳压之后的轨才用电压名。
+
+```js
+// 三种输入，同一符号，只差网络名
+await eda.sch_PrimitiveComponent.createNetFlag('Power', 'VBUS', x, y, rot);   // USB
+await eda.sch_PrimitiveComponent.createNetFlag('Power', 'VBAT', x, y, rot);   // 电池
+await eda.sch_PrimitiveComponent.createNetFlag('Power', 'VIN',  x, y, rot);   // 宽压 DC
+await eda.sch_PrimitiveComponent.createNetFlag('Power', '3V3',  x, y, rot);   // 内部轨
+```
+
 
 ### 第 2 层：电路样例（换电路就作废）
 
@@ -67,7 +90,7 @@ description: >-
 | 结构 | 输入组 C1/C2 → LDO → 输出组 C3/C4 |
 | 电源轨/地轨 | y=695 / y=655，元件中心 y=675 |
 | 框 | (20,805) 370×250 |
-| 网络名 | `+5V`、`3V3`、`GND` |
+| 网络名 | `+5V`、`3V3`、`GND`（**已按新规范复核**：内部轨可沿用电压名，但符号应是 `VCC`；本例当时用的是 `Power-5V`，不合规） |
 | 接法 | CE 与 VIN 同网络；NC 打非连接标识 |
 
 **B. `Type-C 电源输入`（接口保护）**
@@ -77,7 +100,7 @@ description: >-
 | 器件 | TYPE-C16PIN(C393939, rot 180) + 5.1k×2(C25905) + ESD 阵列×2(C20615805) + ESD 二极管(C111566) |
 | 结构 | 连接器 → CC 上下拉 → ESD → 端口中转 |
 | 框 | (405,805) 300×365 |
-| 网络名 | `VIN5V`（注意：与本页 A 模块的 `+5V` **不是同一个名字**） |
+| 网络名 | **应为 `VBUS`**（当时画的是 `VIN5V`，按新规范不合规）；地 `GND` |
 | 端口 | 跨模块信号用 `Netport-OUT` / `Netport-BI`，直接贴在引脚上 |
 | 地符号 | 7 个，朝向随接线变化（90° 为主） |
 
@@ -240,11 +263,13 @@ const pins = await eda.sch_PrimitiveComponent.getAllPinsByPrimitiveId(cId);
 // 5. 写线（中间节点不传 net）
 await eda.sch_PrimitiveWire.create([x1, y1, x2, y2]);
 
-// 6. 网络标签 / 电源地符号（GND 用数字地；模拟地写 AGND）
-await eda.sch_PrimitiveAttribute.createNetLabel(x, y, 'VCC_3V3');
+// 6. 网络标签 / 电源地符号
+//    电源一律 VCC 符号，只改网络名：USB=VBUS / 电池=VBAT / 宽压 DC=VIN / 内部轨=3V3
+await eda.sch_PrimitiveAttribute.createNetLabel(x, y, '3V3');
 await eda.sch_PrimitiveComponent.createNetFlag('Ground', 'GND', x, y, 0);          // 数字地
 await eda.sch_PrimitiveComponent.createNetFlag('AnalogGround', 'AGND', x, y, 0);   // 模拟地
-await eda.sch_PrimitiveComponent.createNetFlag('Power', 'VCC_3V3', x, y, 0);
+await eda.sch_PrimitiveComponent.createNetFlag('Power', '3V3', x, y, 0);           // 内部轨
+// 接 USB 输入时写：createNetFlag('Power', 'VBUS', x, y, 0)
 
 // 7. 位号（get([id]) 返回数组；toAsync 之后 await 它自己的 done()）
 const prim = (await eda.sch_PrimitiveComponent.get([cId]))[0];
@@ -331,7 +356,8 @@ await eda.sys_FileSystem.saveFileToFileSystem('D:/out/page.png', png, undefined,
 - [ ] 每个电路模块都有矩形框，名称在框内左上角
 - [ ] 框：圆角 **20**、线宽 **2**、**点划线**、无填充；名称字号 **30**
 - [ ] 所有元件/走线/框都在可用区内（`x ∈ [20,1150]`，`y ∈ [20,805]`），没压图框与右下标题栏
-- [ ] 电源用 `Power`/`+5V`、`3V3`，地用 `Ground`/`GND`（模拟地才用 `AnalogGround`/`AGND`）
+- [ ] 电源符号**一律是 `VCC`**（`Power-VCC`），网络名按来源：USB=`VBUS`、电池=`VBAT`、宽压 DC=`VIN`、内部轨=`+5V`/`3V3`
+- [ ] 地一律 `Ground`/`GND`（模拟地才用 `AnalogGround`/`AGND`）
 - [ ] 旁路按 10µF + 100nF 成对并联，垂直摆放，上接电源轨、下接地轨
 - [ ] **每个未用引脚都打了非连接标识**（回读 `noConnected === true`），没有留空的脚
 - [ ] 跑过 `check-layout.js`：`overlaps` 为空、`outOfSheet` 为空（间距无固定值，只判不重合）
