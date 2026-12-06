@@ -87,6 +87,7 @@ Upstream authority: the official AI-oriented CLI guide at <https://prodocs.easye
 2. **Hard acceptance per stage**: no stage passes without it, and acceptance must be observable — netlist, DRC report, exported image, meter reading — never "looks right".
 3. **Never guess**: unverified APIs/parameters are marked "to verify", not written into the flow. Process limits (minimum trace/space…) are read from the current JLC manufacturing-capability page, never memorized.
 4. **Rebuild over nudge**: for layout-level revisions, delete and re-create the page rather than moving dozens of primitives.
+5. **Always confirm through the ask tool**: anything the user must decide (project name, delete/rename, part choice) goes through `ask_user_question` so the answer arrives in the same turn. Never ask in plain text and stall for a second turn, and never decide on the user's behalf.
 
 ## License
 

@@ -77,81 +77,79 @@ ask_user_question({
 | 工程内部名 | 省略，交客户端派生（内部名只允许 `a-zA-Z0-9-`） |
 | 原理图 | `NAME-SCH` |
 | PCB | `NAME-PCB` |
-| 板子（Board） | 跟随原理图名，不额外改名 |
+| 板子（Board） | `NAME`（改**默认板**的名称，不新建板） |
 
 **只有工程名称要问**，其余全部按规则派生，不要再弹问题。
 
-## 第 3 步：创建（先枚举，再决定新建还是改名）
+## 第 3 步：创建工程，然后**改默认板的命名**（不要新建板）
 
-⚠️ 关键前提：`createProject` 的 remarks 写"不初始化任何文档"，但**实测不成立**——`createProject` + `openProject` 之后，工程里已经有 `Schematic1` / `PCB1` / `Board1`。
-**所以不要假设，先枚举**：
+新工程自带 **1 块默认板**，板下自带 **1 个原理图 + 1 个 PCB + 1 个图页**。
+正确做法是把这一套**改名**，而不是新建一套再删默认的。
 
 ```javascript
 const NAME = '<用户给的工程名称>';
 
-// 1. 建工程（不指定内部名，交客户端派生）
+// 1. 建工程并打开（不指定内部名，交客户端派生）
 const projectUuid = await eda.dmt_Project.createProject(NAME);
 if (!projectUuid) throw new Error('createProject 返回 undefined');
-
-// 2. 打开它——新建工程不会自动成为当前工程，后续文档操作都在"当前工程"里
 await eda.dmt_Project.openProject(projectUuid);
 if (!(await eda.dmt_Project.waitForReady())) throw new Error('工程树未就绪');
 
-// 3. 先枚举已有文档（不同模式不一致），有的就复用，没有才新建
+// 2. 枚举默认板（预期恰好 1 块，板下有 schematic / pcb / page）
 const boards = (await eda.dmt_Board.getAllBoardsInfo()) || [];
-let schematics = (await eda.dmt_Schematic.getAllSchematicsInfo()) || [];
-let pcbs = (await eda.dmt_Pcb.getAllPcbsInfo()) || [];
+if (boards.length !== 1) {
+  throw new Error('预期 1 块默认板，实际 ' + boards.length + ' 块 —— 停下来问用户，不要自行新建或删除');
+}
+const board = await eda.dmt_Board.getBoardInfo(boards[0].name);
+const schUuid = board.schematic && board.schematic.uuid;
+const pcbUuid = board.pcb && board.pcb.uuid;
+const pageUuid = board.schematic && board.schematic.page && board.schematic.page[0] && board.schematic.page[0].uuid;
+if (!schUuid || !pcbUuid || !pageUuid) throw new Error('默认板缺少原理图/PCB/图页');
 
-let createdSch = false, createdPcb = false;
-let schUuid = schematics.length ? schematics[0].uuid : null;
-let pcbUuid = pcbs.length ? pcbs[0].uuid : null;
-
-if (!schUuid) { schUuid = await eda.dmt_Schematic.createSchematic(); createdSch = true; }
-if (!pcbUuid) { pcbUuid = await eda.dmt_Pcb.createPcb(); createdPcb = true; }
-if (!schUuid || !pcbUuid) throw new Error('创建原理图/PCB 失败');
-if (!(await eda.dmt_Project.waitForReady())) throw new Error('工程树未就绪');
-
-// 4. 改名：只对「已打开」的文档生效，必须先开文档并等它就绪
-const schInfo = await eda.dmt_Schematic.getSchematicInfo(schUuid);
-const schTab = await eda.dmt_EditorControl.openDocument(schInfo.page[0].uuid);
+// 3. 改原理图名（改名只对已打开的文档生效）
+const schTab = await eda.dmt_EditorControl.openDocument(pageUuid);
 await eda.dmt_EditorControl.waitForDocumentReady(schTab);
 const schRenamed = await eda.dmt_Schematic.modifySchematicName(schUuid, NAME + '-SCH');
+await eda.dmt_Project.waitForReady();
 
+// 4. 改 PCB 名（同样必须先打开）
 const pcbTab = await eda.dmt_EditorControl.openDocument(pcbUuid);
 await eda.dmt_EditorControl.waitForDocumentReady(pcbTab);
 const pcbRenamed = await eda.dmt_Pcb.modifyPcbName(pcbUuid, NAME + '-PCB');
-
-// 5. 已有 Board 就不重复建（会自动关联的场合已有关联）
-let boardName = null;
-if (boards.length === 0) {
-  boardName = await eda.dmt_Board.createBoard(schUuid, pcbUuid);
-} else {
-  boardName = boards[0].name || boards[0].boardName || null;
-}
-
-// 6. 回读校验（英文名可能被归一化为小写，按不区分大小写比较）
 await eda.dmt_Project.waitForReady();
-const s2 = await eda.dmt_Schematic.getSchematicInfo(schUuid);
-const p2 = await eda.dmt_Pcb.getPcbInfo(pcbUuid);
+
+// 5. 最后改板名：改名是异步提交，两次改名之间必须 waitForReady，否则第二次返回 false
+const boards2 = (await eda.dmt_Board.getAllBoardsInfo()) || [];
+const oldBoardName = boards2[0].name;
+const boardRenamed = await eda.dmt_Board.modifyBoardName(oldBoardName, NAME);
+await eda.dmt_Project.waitForReady();
+
+// 6. 回读（英文名可能被归一化为小写，按不区分大小写比较）
+const after = await eda.dmt_Board.getBoardInfo(NAME);
 return {
   projectUuid,
-  board: boardName,
-  reused: { schematics: schematics.length, pcbs: pcbs.length, boards: boards.length },
-  createdSch, createdPcb,
-  schRenamed, pcbRenamed,
-  schName: s2 && s2.name,
-  pcbName: p2 && p2.name,
+  boardRenamed, schRenamed, pcbRenamed,
+  boardName: after && after.name,
+  schName: after && after.schematic && after.schematic.name,
+  pcbName: after && after.pcb && after.pcb.name,
 };
 ```
 
 方法名如有变动，先用 `lceda-pro doc api --search <关键词>` 核对，不要凭记忆改。
 
+## 关于默认板：只改名，不新建
+
+- ❌ **新建一块板、再把默认板删掉** —— 会留下游离原理图/PCB，`deleteBoard` 的返回值还不可信（实测返回 `false` 但板子没了）
+- ✅ `getAllBoardsInfo()` → `getBoardInfo(name)` 取出 `schematic.uuid` / `pcb.uuid` / `schematic.page[0].uuid`，**逐个改名**
+
+若 `getAllBoardsInfo()` 不是恰好 1 块（0 块或多块）：**停下来用提问工具问用户**，不要自行创建或删除。
+
 ## 第 4 步：验收（必须成立）
 
 - [ ] **本轮真的调用过提问工具，且拿到的名称来自用户**（不是自己填的；只在文字里问过 = 未通过）
 - [ ] `createProject` 返回了非空 UUID
-- [ ] 回读的 `schName` / `pcbName` 与 `NAME-SCH` / `NAME-PCB` **不区分大小写相等**
-- [ ] 有板名（`board` 非空），且原理图/PCB 是同一块 Board 下的
+- [ ] 回读的 `boardName` / `schName` / `pcbName` 与 `NAME` / `NAME-SCH` / `NAME-PCB` **不区分大小写相等**
+- [ ] 全程**没有新建板**：`getAllBoardsInfo()` 数量仍是 1，只是被改名
 
 第一条不成立时：**不要继续往下做**，回到第 1 步去问，或者如实说明"缺少工程名称，无法创建"。
 
