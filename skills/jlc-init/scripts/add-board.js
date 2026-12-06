@@ -98,7 +98,17 @@ try {
   await waitTree();
   steps.autoBoardName = autoName;
 
-  const b = await eda.dmt_Board.getBoardInfo(autoName);
+  const b = await (async () => {
+    // 新板也异步落树：轮询直到 getBoardInfo 能返回带 schematic/pcb 的完整结构
+    for (let i = 0; i < 10; i++) {
+      const info = await eda.dmt_Board.getBoardInfo(autoName);
+      if (info && info.schematic && info.pcb) return info;
+      await sleep(1000);
+      await eda.dmt_Project.waitForReady().catch(() => false);
+    }
+    return null;
+  })();
+  if (!b) throw new Error('新板结构等不到（schematic/pcb 为空或 getBoardInfo 返回空）');
   if (b && b.parentProjectUuid && b.parentProjectUuid !== cur.uuid) {
     throw new Error('新板不属于当前工程（parentProjectUuid=' + b.parentProjectUuid + '），已中止');
   }

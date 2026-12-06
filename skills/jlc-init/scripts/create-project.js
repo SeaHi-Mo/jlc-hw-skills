@@ -111,8 +111,18 @@ try {
   }
 
   // ── 2. 枚举默认板（预期恰好 1 块）────────────────────────────────
+  // 工程树是异步填充的：createProject 返回时树里可能还没有板，必须轮询等它出现。
   phase = 'enumerateBoard';
-  const boards0 = (await eda.dmt_Board.getAllBoardsInfo()) || [];
+  let boards0 = [];
+  for (let i = 0; i < 10; i++) {
+    boards0 = (await eda.dmt_Board.getAllBoardsInfo()) || [];
+    if (boards0.length >= 1) break;
+    await sleep(1000);
+    await eda.dmt_Project.waitForReady().catch(() => false);
+  }
+  if (boards0.length === 0) {
+    throw new Error('等了约 10 秒仍没有默认板 —— 新工程可能尚未初始化，稍后重试或人工确认');
+  }
   if (boards0.length !== 1) {
     throw new Error('预期 1 块默认板，实际 ' + boards0.length + ' 块 —— 停下，不要自动增删');
   }

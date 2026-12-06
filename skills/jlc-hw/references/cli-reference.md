@@ -67,6 +67,8 @@
 
 落盘与画布是两条独立链路，用错屏障会拿到旧数据；也不要用固定 sleep 代替屏障。
 
+**`waitForReady()` 不代表新建的文档已经入树**：`createProject` / `createBoard` 返回后立刻 `getAllBoardsInfo()` 可能是**空数组**（实测板要 1–4 s 后才出现）。新建后要**轮询**目标对象出现，而不是查一次就下结论。
+
 ## 硬约束（官方 + 实测）
 
 1. **PowerShell 抓不到 stdout**：`$x = & lceda-pro …` 与 `… > out.txt` 都是空。必须 `| Out-String`，或 `Start-Process -Wait -RedirectStandardOutput`。（官方文档 §13 亦如此写）

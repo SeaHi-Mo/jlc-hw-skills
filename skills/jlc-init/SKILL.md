@@ -121,6 +121,7 @@ lceda-pro invoke --session <会话 id> --code-file <本 skill 目录>/scripts/cr
 |---|---|
 | **自动生成的 `Schematic1` 改名被硬拒** | `modifySchematicName` 连续 3 轮返回 `false`（开图页、等文档就绪都做了）→ 脚本自动走兜底 |
 | **改名返回值不可信** | `modifyPcbName` 第一次返回 `true` 但名字仍是 `PCB1`，第 2 轮才真正落地 |
+| **新建的东西不会立刻在树里** | `createProject` / `createBoard` 返回后，`getAllBoardsInfo()` 可能还是空数组（实测：`waitForReady` 已 true，板要 1–4 s 后才出现）。**必须轮询**，脚本内置最多 10 次 × 1 s |
 
 所以脚本里**一律「发起 → 等 → 回读 → 重试」**，`renameVerify` 最多 4 轮，只认读回的名字。
 
