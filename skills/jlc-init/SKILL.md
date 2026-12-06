@@ -21,14 +21,25 @@ description: >-
 > **禁止用回复文字代替工具调用**：`ask_user_question` 会把答案在**同一轮**交回来，问完就能接着建；而写一句"请告诉我工程叫什么"会把流程拆成两轮，用户还得再发一次——这就是最常见的失败方式。
 > 判定：本轮如果没有**提问工具调用记录**，整个流程算**未开始**，不能报告"已创建"。
 
-## 第 0 步：确认通道
+## 第 0 步：确保客户端在运行（可自动启动）
 
 ```powershell
-lceda-pro doctor | Out-String      # connected=false 时先 lceda-pro open，拿它返回的 session id
-lceda-pro session list | Out-String
+powershell -NoProfile -ExecutionPolicy Bypass -File <本 skill 上级 jlc-hw>/scripts/launch-eda.ps1 -Text
 ```
 
-后续所有操作走 `lceda-pro invoke --session <id> --code-file <path>`（脚本较长时用文件，`--code` 有约 32 KB 命令行上限）。这是 CLI 唯一的写通道，**不要**改用 bridge 或扩展。
+幂等：**有 alive 会话就复用，没有才启动**（默认开可见窗口；`-Mode headless` 开隐藏窗口），启动后轮询到「已连通 + 有 alive 会话」才返回。输出里会给出 `sessionId`，后续 `invoke --session <那个 id>`。
+
+手动等价命令（脚本不做的事就这几条）：
+
+```powershell
+lceda-pro doctor | Out-String        # 探端点
+lceda-pro session list | Out-String  # 看有没有 status=alive 的会话
+lceda-pro open | Out-String          # 没有就开一个，返回 sessionId
+```
+
+⚠️ **`doctor.connected=true` 不等于有可用会话**：窗口关掉后进程还在，会话会变成 `status=closed`，此时 `invoke` 无处可去。判定看 `session list` 里的 `status`。
+
+后续所有操作走 `lceda-pro invoke --session <id> --code-file <path>`。这是 CLI 唯一的写通道，**不要**改用 bridge 或扩展。
 
 ## 第 1 步：先问工程名称（必须真的调用工具，不是打字问）
 

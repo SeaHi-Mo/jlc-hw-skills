@@ -72,6 +72,9 @@ API and file-format facts come from the client's own `doc` command family (`lced
 | [skills/jlc-hw/references/execution-channels.md](skills/jlc-hw/references/execution-channels.md) | How to choose between CLI / bridge / MCP |
 | [skills/jlc-hw/references/schematic-sheet.md](skills/jlc-hw/references/schematic-sheet.md) | `Sheet-Symbol_A4` sheet check, which title-block fields are writable vs derived, write pitfalls |
 | [skills/jlc-hw/scripts/detect-eda-cli.ps1](skills/jlc-hw/scripts/detect-eda-cli.ps1) | Read-only probe: edition, executable, version, endpoint connectivity |
+| [skills/jlc-hw/scripts/launch-eda.ps1](skills/jlc-hw/scripts/launch-eda.ps1) | Idempotent client launcher: reuses an alive session, otherwise launches and polls until usable |
+| [skills/jlc-init/scripts/create-project.js](skills/jlc-init/scripts/create-project.js) | Create a project and rename its default board/schematic/PCB (fallback rebuild, read-back retry, sheet checks, dryRun) |
+| [skills/jlc-init/scripts/add-board.js](skills/jlc-init/scripts/add-board.js) | Add a board to the current project and rename it (same fallback and guards) |
 
 Upstream authority: the official AI-oriented CLI guide at <https://prodocs.easyeda.com/storage/texts/api/guide/cli-for-ai.md>.
 **When it conflicts with the installed client, `lceda-pro --help` and `lceda-pro doc` win** — official docs lag releases too.

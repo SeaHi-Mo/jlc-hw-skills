@@ -69,6 +69,21 @@
 
 **`waitForReady()` 不代表新建的文档已经入树**：`createProject` / `createBoard` 返回后立刻 `getAllBoardsInfo()` 可能是**空数组**（实测板要 1–4 s 后才出现）。新建后要**轮询**目标对象出现，而不是查一次就下结论。
 
+**`doctor.connected=true` 不代表有可用会话**：把窗口关掉后进程仍在，`doctor` 依旧 `connected:true`，但 `session list` 里的会话已是 `status:"closed"`，此时 `invoke` 无处可去。**可用性判定看 `session list` 里有没有 `status === "alive"`。**
+
+## 启动客户端
+
+`lceda-pro open` 就是这个客户端的可执行文件本身——**它既能启 GUI，也能执行 CLI**；不带 `--path` 开空编辑器，`--headless true` 开隐藏窗口，返回 `sessionId`。
+
+本套件提供幂等启动器 `scripts/launch-eda.ps1`：
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/launch-eda.ps1 -Text
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/launch-eda.ps1 -Mode headless -CloseAfter
+```
+
+逻辑：找可执行文件 → 有 alive 会话就复用（不另开窗口）→ 否则 `open` → 轮询到「连通 + alive 会话」→ 返回 sessionId。`-CloseAfter` 会关掉本次启动的会话（一次性任务用）。
+
 ## 硬约束（官方 + 实测）
 
 1. **PowerShell 抓不到 stdout**：`$x = & lceda-pro …` 与 `… > out.txt` 都是空。必须 `| Out-String`，或 `Start-Process -Wait -RedirectStandardOutput`。（官方文档 §13 亦如此写）

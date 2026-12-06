@@ -24,6 +24,8 @@ description: >-
   | MCP | `lceda-pro --mcp http --port <n>` | 反复调用、不想每次起进程 |
 
   探测脚本：`scripts/detect-eda-cli.ps1 -Text`（本套件自带，只读）。
+  启动客户端：`scripts/launch-eda.ps1 -Text`（幂等：有 alive 会话就复用，没有就启动并轮询到可用；`-Mode headless` 开隐藏窗口）。
+  ⚠️ `doctor.connected=true` ≠ 有可用会话——窗口关掉后会话是 `status:closed`，判定看 `session list`。
 
   命令总表、响应信封、四道等待屏障、坐标系约定：`references/cli-reference.md`。
   API 与格式事实：本机 `lceda-pro doc api` / `doc format`（并附官方文档地址）。

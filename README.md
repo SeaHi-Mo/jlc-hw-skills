@@ -71,6 +71,9 @@ API 与文件格式的事实源是本机客户端的 `doc` 命令族（`lceda-pr
 | [skills/jlc-hw/references/execution-channels.md](skills/jlc-hw/references/execution-channels.md) | CLI / bridge / MCP 三条通道怎么选 |
 | [skills/jlc-hw/references/schematic-sheet.md](skills/jlc-hw/references/schematic-sheet.md) | 图纸元件 `Sheet-Symbol_A4` 校验、标题栏字段可写/只读、写入坑 |
 | [skills/jlc-hw/scripts/detect-eda-cli.ps1](skills/jlc-hw/scripts/detect-eda-cli.ps1) | 只读探测：发行版、可执行文件、版本、端点连通性 |
+| [skills/jlc-hw/scripts/launch-eda.ps1](skills/jlc-hw/scripts/launch-eda.ps1) | 幂等启动客户端：有会话就复用，没有就启动并轮询到可用 |
+| [skills/jlc-init/scripts/create-project.js](skills/jlc-init/scripts/create-project.js) | 建工程 + 改默认板/原理图/PCB 命名（含兜底重建、回读重试、图纸校验、dryRun） |
+| [skills/jlc-init/scripts/add-board.js](skills/jlc-init/scripts/add-board.js) | 同工程内加板并改名（同样的兜底与防护） |
 
 外部权威文档：官方 AI 版 CLI 文档 <https://prodocs.easyeda.com/storage/texts/api/guide/cli-for-ai.md>。
 **冲突时以本机 `lceda-pro --help` 与 `lceda-pro doc` 为准**——官方文档也会滞后于客户端版本。
