@@ -56,35 +56,38 @@ BOM 位号集合  −  可买料号集合   = 无法下单（必须为空，DNP 
 - 同值不同封装的阻容尽量统一封装（全 0402 或全 0603），减少料号。
 - 0Ω 电阻可用跳线焊盘替代（省一个料号，但要确认电流）。
 
-### 价格与库存：CLI 没有，但能抓（`scripts/get-price.js`）
+### 价格与库存：`scripts/get-price.js`（口径：**只用起价**）
 
-**CLI 原生查不到价格**：`doc api --search price` / `--search 价格` 都是 0 命中，器件属性（`lib_Device.*`）里也没有价格与库存。
-
-**但可以绕过去**：编辑器内置 fetch（`SYS_ClientUrl.request`）能直接拉立创商城商品页，不受 CORS 阻挡；页面内嵌 `__NEXT_DATA__` 与 JSON-LD，含价格与库存。
+**CLI 原生查不到价格**（`doc api --search price` / `--search 价格` 都 0 命中，器件属性里也没有）。
+**但可以绕过去**：编辑器内置 fetch（`SYS_ClientUrl.request`）能直接拉立创商品页，不受 CORS 阻挡；
+页面里 JSON-LD 给**起价**，`__NEXT_DATA__` 给库存/起订/整包/PDF。
 
 ```powershell
+# 单颗
 lceda-pro invoke --session <id> --code-file <本 skill 目录>/scripts/get-price.js `
   --args '{"lcsc":"C82942"}' --timeout 90000
-# 也支持 --args '{"mpn":"ME6211C33M5G-N"}' 或 {"productId":"84106"}
+
+# 整张 BOM（qty 参与合计）
+lceda-pro invoke --session <id> --code-file <本 skill 目录>/scripts/get-price.js `
+  --args '{"parts":[{"lcsc":"C82942","qty":1},{"lcsc":"C23231","qty":4},{"lcsc":"C1525","qty":8}]}' `
+  --timeout 120000
 ```
 
-实测 `C82942`（ME6211C33M5G-N）：
+实测批量输出：
 
-| 字段 | 值 |
-|---|---|
-| 价格 | `0.1723` CNY（起价，来源 `json-ld offers`） |
-| 库存 | 258064（有效库存 25806） |
-| 起订/整包 | 1 / 3000 |
-| 单位 / 包装 | 个 / 编带 |
-| 数据手册 PDF | `https://atta.szlcsc.com/upload/public/pdf/.../*.pdf` |
+| LCSC | 型号 | 数量 | 起价 | 小计 | 库存 |
+|---|---|---|---|---|---|
+| C82942 | ME6211C33M5G-N | 1 | 0.1723 | 0.1723 | 258064 |
+| C23231 | 0603WAF6802T5E | 4 | 0.005 | 0.02 | 454649 |
+| C1525 | CL05B104KO5NNNC | 8 | 0.0065 | 0.052 | 12887923 |
+| **合计** | | | | **0.2443 CNY** | |
 
-⚠️ 三条限制，写进报价时必须带上：
+### 报价口径（已确认）
 
-1. **只有起价，没有阶梯价**——静态 HTML 里 `limitNumberPrice` 是空的；不同数量的单价要人工在商品页确认。
-2. **价格/库存是抓取时快照**，随时会变；下单前以页面为准。
-3. 商品页 URL 用的是**内部商品 id**（`item.szlcsc.com/84106.html`），不是 C 编号；这个 id 从器件 `Datasheet` 链接里解析（脚本已处理）。
-
-**因此报价口径**：可以给"起价 × 数量"的量级估算，但**必须注明"起价，非阶梯价，未含上料费"**；精确报价把商品页/下单页链接给用户。
+- **只用起价**：这是 1 片量级的价格，用来做成本估算与料号对比足够，**不去追阶梯价**。
+- 报价时写明：`按立创起价估算，未含上料费与阶梯折扣`。
+- 库存/价格是抓取时**快照**，下单前以商品页为准——脚本会给 `fetchedAt` 与 `productUrl`。
+- 商品页 URL 用**内部商品 id**（`item.szlcsc.com/84106.html`），不是 C 编号；id 从器件 `Datasheet` 链接解析，脚本已处理。
 
 ## 验收
 
