@@ -23,6 +23,8 @@
 
 const args = (typeof __CLI__ !== 'undefined' && __CLI__ && __CLI__.args) || {};
 const PAGE_NAME = args.pageName ? String(args.pageName).trim() : '';
+// 端口"尽量靠近"的判定阈值（单位 0.01 inch），默认 20
+const NEAR = Number.isFinite(Number(args.near)) ? Number(args.near) : 20;
 
 let phase = 'init';
 const num = (v) => (typeof v === 'number' && isFinite(v) ? v : null);
@@ -55,6 +57,39 @@ try {
   try { wires = (await eda.sch_PrimitiveWire.getAll()) || []; } catch (e) { wires = []; }
   let attrs = [];
   try { attrs = (await eda.sch_PrimitiveAttribute.getAll()) || []; } catch (e) { attrs = []; }
+
+  // 端口摆放：必须与最近器件引脚**对齐**（同 x 或同 y），且**尽量靠近**（默认 ≤20）
+  phase = 'portPlacement';
+  const allPins = [];
+  for (const p of parts) {
+    let pins = [];
+    try { pins = (await eda.sch_PrimitiveComponent.getAllPinsByPrimitiveId(p.primitiveId)) || []; } catch (e) { pins = []; }
+    for (const pin of pins) {
+      const x = num(pin.x), y = num(pin.y);
+      if (x === null || y === null) continue;
+      allPins.push({ x, y, d: p.designator || '', pin: pin.pinName || pin.pinNumber });
+    }
+  }
+  const portPlacement = ports.map((po) => {
+    const px = num(po.x), py = num(po.y);
+    let best = null;
+    for (const pin of allPins) {
+      const dx = Math.abs(pin.x - px), dy = Math.abs(pin.y - py);
+      const dist = dx + dy;
+      if (!best || dist < best.dist) best = { ...pin, dx, dy, dist };
+    }
+    const aligned = !!best && (best.dx < 0.01 || best.dy < 0.01);
+    const near = !!best && Math.min(best.dx, best.dy) <= NEAR;
+    return {
+      net: po.name || po.net || null,
+      sym: po.component && po.component.name,
+      x: px, y: py,
+      nearestPin: best ? { d: best.d, pin: best.pin, x: best.x, y: best.y } : null,
+      aligned, near,
+      ok: aligned && near,
+    };
+  });
+  const misplaced = portPlacement.filter((p) => !p.ok);
 
   // 标签：key === 'Name' 且父图元不是器件/符号/端口
   const labels = attrs
@@ -124,13 +159,20 @@ try {
     nets: nets.sort((a, b) => b.pins - a.pins),
     invisible,
     noDirection,
+    portPlacement,
+    misplaced,
     summary: {
       invisible: invisible.length,
       noDirection: noDirection.length,
       ported: nets.filter((n) => n.carrier === 'port').length,
-      verdict: (invisible.length === 0 && noDirection.length === 0)
-        ? '所有命名网络都有可见且有方向的符号'
-        : '有网络缺可见符号或缺方向，按清单逐个补',
+      misplaced: misplaced.length,
+      verdict: (invisible.length === 0 && noDirection.length === 0 && misplaced.length === 0)
+        ? '所有命名网络都有可见且有方向的符号；端口都已对齐并贴近器件'
+        : [
+          invisible.length ? '缺可见符号 ' + invisible.length + ' 个' : null,
+          noDirection.length ? '缺方向 ' + noDirection.length + ' 个' : null,
+          misplaced.length ? '端口未对齐/太远 ' + misplaced.length + ' 个' : null,
+        ].filter(Boolean).join('；'),
     },
   };
 } catch (e) {
