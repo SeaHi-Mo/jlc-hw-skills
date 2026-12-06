@@ -29,8 +29,13 @@ if (!NAME) {
 let phase = 'init';
 const steps = {};
 const sleep = (ms) => new Promise((r) => eda.sys_Timer.setTimeoutTimer('t' + Math.random(), ms, r));
-const waitTree = async () => {
-  if (!(await eda.dmt_Project.waitForReady())) throw new Error('工程树未就绪 (waitForReady=false)');
+const waitTree = async (tries = 12) => {
+  // waitForReady 一次可能返回 false（切云工程后尤其明显），重试且不抛；调用方按需判断
+  for (let i = 0; i < tries; i++) {
+    if (await eda.dmt_Project.waitForReady()) return true;
+    await sleep(1000);
+  }
+  return false;
 };
 const openDoc = async (uuid) => {
   const tabId = await eda.dmt_EditorControl.openDocument(uuid);

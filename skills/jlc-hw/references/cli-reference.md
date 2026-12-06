@@ -71,6 +71,8 @@
 
 **`doctor.connected=true` 不代表有可用会话**：把窗口关掉后进程仍在，`doctor` 依旧 `connected:true`，但 `session list` 里的会话已是 `status:"closed"`，此时 `invoke` 无处可去。**可用性判定看 `session list` 里有没有 `status === "alive"`。**
 
+脚本运行环境：探测/启动/体检脚本用 PowerShell 5.1+ 都行；但**传 `--args` 必须用 `pwsh` 7**——Windows PowerShell 5.1 交给原生程序时会吞掉 JSON 里的引号，CLI 直接报 `INVALID_ARGS: --args is not valid JSON`（实测）。5.1 下要么省略 `--args` 走默认值，要么改用 pwsh。
+
 ## 启动客户端
 
 `lceda-pro open` 就是这个客户端的可执行文件本身——**它既能启 GUI，也能执行 CLI**；不带 `--path` 开空编辑器，`--headless true` 开隐藏窗口，返回 `sessionId`。

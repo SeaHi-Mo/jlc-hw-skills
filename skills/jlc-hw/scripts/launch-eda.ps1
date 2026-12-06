@@ -32,14 +32,26 @@ $ErrorActionPreference = 'Stop'
 
 function Invoke-Cli {
     param([string]$FilePath, [string[]]$Arguments)
-    # 该程序 stdout 用 $x = & exe 抓不到，必须管道
-    try { return (& $FilePath @Arguments 2>&1 | Out-String).Trim() } catch { return $null }
+    # 原生命令的 stderr 在 $ErrorActionPreference=Stop 下会变成终止错误，
+    # 导致整段输出被 catch 吞掉 —— 这里临时放宽，并保留输出（含错误行）。
+    $prev = $ErrorActionPreference
+    $ErrorActionPreference = "Continue"
+    try { return (& $FilePath @Arguments 2>&1 | Out-String).Trim() }
+    catch { return $null }
+    finally { $ErrorActionPreference = $prev }
 }
 
 function Convert-Envelope {
     param([string]$Raw)
     if (-not $Raw) { return $null }
-    try { return $Raw | ConvertFrom-Json } catch { return $null }
+    # CLI 的报错文本与 JSON 走同一流、顺序不定 —— 按行找第一个 JSON 行解析
+    foreach ($line in ($Raw -split "`r?`n")) {
+        $s = $line.Trim()
+        if ($s.StartsWith("{")) {
+            try { return ($s | ConvertFrom-Json) } catch { }
+        }
+    }
+    return $null
 }
 
 function Get-AliveSessions {

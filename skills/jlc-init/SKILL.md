@@ -155,16 +155,32 @@ lceda-pro invoke --session <会话 id> --code-file <本 skill 目录>/scripts/cr
 - ❌ 调用 `eda.sys_Dialog.*`（模态框挡住编辑器，`invoke` 卡到超时）
 - ❌ 在板数 ≠ 1 时自动增删板 —— 应该停下来、用提问工具问用户
 
-## 第 4 步：验收（必须成立）
+## 第 4 步：验收 —— 跑体检脚本，必须 exit 0
 
-- [ ] **本轮真的调用过提问工具，且拿到的名称来自用户**（不是自己填的；只在文字里问过 = 未通过）
-- [ ] `createProject` 返回了非空 UUID
-- [ ] 回读的 `boardName` / `schName` / `pcbName` 与 `NAME` / `NAME-SCH` / `NAME-PCB` **不区分大小写相等**
-- [ ] 最终 `getAllBoardsInfo()` 数量 = **1**（走了兜底也只剩 1 块，空壳板已消失）
-- [ ] 图页校验（用 `getSchematicPageInfo(pageUuid)`，不要从 `getSchematicInfo` 里取）：`titleBlockData.Symbol.value` = **`Sheet-Symbol_A4`**，`Page Size` = `A4`，`Border` = `'1'`（边框启用），`showTitleBlock` = `true`（明细表显示，字段在 page 顶层）。见 `jlc-hw/references/schematic-sheet.md`；图纸不对就删页重建，别硬改。**边框与明细表都默认启用，不要关。**
+```powershell
+pwsh -NoProfile -File <本 skill 目录>/scripts/check-project.ps1 -Text
+```
+
+（Windows PowerShell 5.1 也能跑，但 5.1 传不了 `--args`，只能按**当前打开的工程**检查；要指定 `-ExpectName` / `-ProjectUuid` 请用 `pwsh` 7。）
+
+体检覆盖 17 项，逐项给 ✓/✗，并打印失败项 id：
+
+| 组 | 检查项 |
+|---|---|
+| 工程 | `project.exists`、`project.nameMatches`（给了期望名时） |
+| 板 | `boards.count`、`board.exists`、`board.name`、`board.belongsToProject` |
+| 文档 | `schematic.exists` / `.name` / `.pages`、`pcb.exists` |
+| 图纸 | `sheet.symbol`（`Sheet-Symbol_A4`）、`sheet.pageSize`（`A4`）、`sheet.border`（`1`）、`sheet.titleBlockShown`（`true`）、`sheet.size`（1170×825）、`sheet.regions`（6×4） |
+| 残留 | `docs.noStraySchematic`、`docs.noStrayPcb`（不该有游离文档） |
+
+退出码：`0` = 全部通过；`1` = 有失败项。**exit 0 才算创建完成**，否则按失败项 id 定位，不要声称已创建成功。
+
+脚本查不了的一条，仍需人工确认：
+
+- [ ] **本轮真的调用过提问工具，且工程名来自用户**（只在文字里问过 = 未通过）
 - [ ] 报告里如实说明 `fallbackUsed` 是否为 `true`
 
-前四条任一不成立 → 重试一次；仍失败则如实报告"哪一步返回了什么、回读到什么"，**不要声称已创建成功**。
+体检发现图纸类问题（`sheet.*`）：**删页重建**，不要硬改 `titleBlockData.Symbol`（它不可写）。
 
 ## 第 5 步：报告
 
