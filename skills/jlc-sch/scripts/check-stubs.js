@@ -20,7 +20,8 @@
 
 const args = (typeof __CLI__ !== 'undefined' && __CLI__ && __CLI__.args) || {};
 const PAGE_NAME = args.pageName ? String(args.pageName).trim() : '';
-const TOL = Number.isFinite(Number(args.tol)) ? Number(args.tol) : 0.01;
+// 端点合并容差：取平台自身的连通容差 0.25（比 0.01 更接近编辑器实际判连的尺度）
+const TOL = Number.isFinite(Number(args.tol)) ? Number(args.tol) : 0.25;
 
 let phase = 'init';
 const num = (v) => (typeof v === 'number' && isFinite(v) ? v : null);
@@ -40,10 +41,10 @@ try {
   const page = PAGE_NAME ? pages.find((p) => String(p.name) === PAGE_NAME) : pages[0];
   if (!page) throw new Error('找不到图页「' + PAGE_NAME + '」；现有：' + pages.map((p) => p.name).join(' / '));
   const tabId = await eda.dmt_EditorControl.openDocument(page.uuid);
+  try { if (eda.dmt_EditorControl.activateDocument) await eda.dmt_EditorControl.activateDocument(tabId); } catch (e) { /* 旧版本没有此接口 */ }
   await eda.dmt_EditorControl.waitForDocumentReady(tabId);
 
   phase = 'read';
-  const comps = (await eda.dmt_PrimitiveComponent ? null : null);
   const all = (await eda.sch_PrimitiveComponent.getAll()) || [];
   const parts = all.filter((c) => c.componentType === 'part');
   const flags = all.filter((c) => c.componentType === 'netflag');
@@ -75,12 +76,14 @@ try {
   }
 
   // 线段与端点度数
+  // wire.line 是**独立线段四元组** [x1,y1,x2,y2, x1,y1,x2,y2, …]，必须 i+=4。
+  // 按 i+=2 会滑动出"不存在的斜线段"，既伪造悬空也漏判（实测 19 根线伪造 5 条斜线）。
   const segs = [];
   let zeroLen = 0;
   for (const w of wires) {
     const line = w.line;
     if (!Array.isArray(line) || line.length < 4) continue;
-    for (let i = 0; i + 3 < line.length; i += 2) {
+    for (let i = 0; i + 3 < line.length; i += 4) {
       const x1 = line[i], y1 = line[i + 1], x2 = line[i + 2], y2 = line[i + 3];
       if (x1 === x2 && y1 === y2) { zeroLen++; continue; }
       segs.push({ x1, y1, x2, y2 });

@@ -94,6 +94,7 @@ try {
   const page = PAGE_NAME ? pages.find((p) => String(p.name) === PAGE_NAME) : pages[0];
   if (!page) throw new Error('找不到图页「' + PAGE_NAME + '」');
   const tabId = await eda.dmt_EditorControl.openDocument(page.uuid);
+  try { if (eda.dmt_EditorControl.activateDocument) await eda.dmt_EditorControl.activateDocument(tabId); } catch (e) { /* 旧版本没有此接口 */ }
   await eda.dmt_EditorControl.waitForDocumentReady(tabId);
 
   phase = 'read';
@@ -112,23 +113,25 @@ try {
     if (num(c.x) !== null) xs.push(c.x);
     if (num(c.y) !== null) ys.push(c.y);
     if (!xs.length || !ys.length) continue;
+    // 只膨胀退化那一维（引脚共线时宽或高为 0），非退化维保持精确，避免双向膨胀造成假冲突
+    let x1 = Math.min(...xs), x2 = Math.max(...xs);
+    let y1 = Math.min(...ys), y2 = Math.max(...ys);
+    if (x2 - x1 < 1) { x1 -= PAD; x2 += PAD; }
+    if (y2 - y1 < 1) { y1 -= PAD; y2 += PAD; }
     items.push({
       ref: c.designator || (c.component && c.component.name) || c.componentType,
       kind: c.componentType,
-      // 膨胀 PAD：补偿"引脚共线导致 bbox 退化"的情况
-      rect: {
-        x1: Math.min(...xs) - PAD, y1: Math.min(...ys) - PAD,
-        x2: Math.max(...xs) + PAD, y2: Math.max(...ys) + PAD,
-      },
+      rect: { x1, y1, x2, y2 },
     });
   }
 
-  // 导线折成线段
+  // 导线 → 线段。wire.line 是**独立线段四元组** [x1,y1,x2,y2, …]，必须 i+=4，
+  // 否则会滑动出不存在的斜线段，造成假冲突（实测探针里唯一命中就是伪造的斜线）。
   const segs = [];
   for (const w of wires) {
     const line = w.line;
     if (!Array.isArray(line) || line.length < 4) continue;
-    for (let i = 0; i + 3 < line.length; i += 2) {
+    for (let i = 0; i + 3 < line.length; i += 4) {
       segs.push([line[i], line[i + 1], line[i + 2], line[i + 3]]);
     }
   }

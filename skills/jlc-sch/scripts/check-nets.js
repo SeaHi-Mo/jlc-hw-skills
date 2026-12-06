@@ -41,6 +41,7 @@ try {
   const page = PAGE_NAME ? pages.find((p) => String(p.name) === PAGE_NAME) : pages[0];
   if (!page) throw new Error('找不到图页「' + PAGE_NAME + '」；现有：' + pages.map((p) => p.name).join(' / '));
   const tabId = await eda.dmt_EditorControl.openDocument(page.uuid);
+  try { if (eda.dmt_EditorControl.activateDocument) await eda.dmt_EditorControl.activateDocument(tabId); } catch (e) { /* 旧版本没有此接口 */ }
   await eda.dmt_EditorControl.waitForDocumentReady(tabId);
 
   phase = 'readSymbols';
@@ -106,7 +107,7 @@ try {
     else if (wireNets.has(name)) carrier = 'wire-only';
     return {
       name, pins: n.pins.length, isAuto, carrier, carrierCount: cs.length,
-      symbols: cs.map((c) => c.sym || c.type),
+      symbolLib: cs.map((c) => c.sym || c.type),   // 符号**库名**（如 Power-5V），不是网络名
       // 自动命名（$1N…）本来就无含义，只要求"被导线连接"，不要求图面符号
       needsSymbol: !isAuto,
     };

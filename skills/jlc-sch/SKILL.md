@@ -345,7 +345,10 @@ lceda-pro invoke --session <id> --code-file <本 skill 目录>/scripts/check-stu
 | `zeroLen` | 零长线段（`[x,y,x,y]`，贴引脚时工具自动生成，一并清掉） |
 | `summary.verdict` | 一句话结论 |
 
-实测 `主控` 页抓到 2 处（具体坐标看脚本输出，**会随改图变化**）——附近确认没有任何引脚或符号。
+参数：`pageName`（页名）、`tol`（端点合并容差，默认 **0.25**，与编辑器连杆容差一致；
+调小会把"看着接上了"判成悬空，调大会把真悬空并到别处）。
+
+实测 `主控` 页抓到 6 处、`接口与电源` 页 1 处（具体坐标看脚本输出，**会随改图变化**）。
 
 **注意**：`T` 接（三条线共端点）和十字接**不算**悬空；只有"恰好一条线且无锚点"才算。
 
@@ -413,8 +416,9 @@ lceda-pro invoke --session <id> --code-file <本 skill 目录>/scripts/check-lay
 | 字段 | 含义 | 合格 |
 |---|---|---|
 | `overlaps[]` | 器件（含电源/地符号）bbox 真重叠（相切不算） | 空 |
-| `outOfSheet[]` | 越出可用区 `x∈[20,1150] y∈[20,805]`（`margin` 参数可改，默认 20） | 空 |
-| `zeroLengthWires` | 零长线段数（贴合处工具自动生成，无电气意义） | 越少越好，需知道有几段 |
+| `outOfSheet[]` | 越出可用区 `x∈[20,1150] y∈[20,805]`（`margin` 默认 20；非 A4 传 `sheetW`/`sheetH`） | 空 |
+| `zeroLengthWires` | 零长线段数（贴合处工具自动生成，无电气意义） | **0**（`verdict` 已把它算进不合格） |
+| `badSegments` | 结构异常（`line.length % 4 !== 0`）的导线数，正常应为 0 | 0 |
 | `textOverlap` | 固定返回字符串 `NOT_CHECKED —— 文字压盖必须导 PNG 人眼看，脚本判不了`（**不是**纯 `NOT_CHECKED`，别做等值比较） | —— |
 
 **框/标题这类"样式参数"用 `read-style.js` 回读**（它才是量圆角、线宽、线型、字号、对齐的工具）：
@@ -427,8 +431,11 @@ lceda-pro invoke --session <id> --code-file <本 skill 目录>/scripts/read-styl
 对照 `frame[]` 的 `corner / lineWidth / lineType / fillColor` 与 `texts[]` 的 `fontSize / align`，
 就能机械核对"圆角 20、线宽 2、点划线、字号 30、左对齐"这几条，不用靠眼。
 
-> `check-layout.js` 的器件 bbox 由引脚范围决定；**竖放两脚件两脚共线时会退化成 0 宽**，
-> 所以它对"贴得很近但没重叠"的判定偏保守不足——把它当**必要条件**，最终仍靠目视。
+> `check-layout.js` 的 `overlaps` **只比器件 × 器件**：电源/地符号本来就是锚在引脚上的，
+> 算进来会报一堆假重叠（实测全是 `GND × 电容`）。
+> 器件 bbox 由引脚范围决定，**只有退化那一维**（竖放两脚件共线 → 宽为 0）才按 `pad`（默认 8）膨胀，
+> 非退化维保持精确——两侧同时膨胀会制造假重叠（实测 7–10 对）。
+> 最终仍靠目视：它是必要条件，不是通过。
 
 **第 2 步：目视（文字压盖只能人眼看）**
 

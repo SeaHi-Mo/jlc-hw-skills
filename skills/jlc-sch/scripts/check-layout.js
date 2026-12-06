@@ -23,6 +23,8 @@
 const args = (typeof __CLI__ !== 'undefined' && __CLI__ && __CLI__.args) || {};
 const PAGE_NAME = args.pageName ? String(args.pageName).trim() : '';
 const MARGIN = Number.isFinite(Number(args.margin)) ? Number(args.margin) : 20;
+// 器件 bbox 膨胀量，默认 8（补偿"竖放两脚件引脚共线 → bbox 退化为 0"）
+const PAD = Number.isFinite(Number(args.pad)) ? Number(args.pad) : 8;
 
 let phase = 'init';
 const num = (v) => (typeof v === 'number' && isFinite(v) ? v : null);
@@ -34,7 +36,9 @@ function preflight() {
 }
 const editorVersion = preflight();
 
-const SHEET_W = 1170, SHEET_H = 825;   // A4，单位 0.01 inch
+// 图纸尺寸：默认 A4（1170×825，单位 0.01 inch）。非 A4 用 sheetW/sheetH 传真实值。
+const SHEET_W = Number.isFinite(Number(args.sheetW)) ? Number(args.sheetW) : 1170;
+const SHEET_H = Number.isFinite(Number(args.sheetH)) ? Number(args.sheetH) : 825;
 
 try {
   phase = 'locatePage';
@@ -44,6 +48,8 @@ try {
   const page = PAGE_NAME ? pages.find((p) => String(p.name) === PAGE_NAME) : pages[0];
   if (!page) throw new Error('找不到图页「' + PAGE_NAME + '」，现有：' + pages.map((p) => p.name).join(' / '));
   const tabId = await eda.dmt_EditorControl.openDocument(page.uuid);
+  // 新建会话里首次读取必须"激活"文档，否则 getAll 会抛"请先 openDocument 激活目标图页"
+  try { if (eda.dmt_EditorControl.activateDocument) await eda.dmt_EditorControl.activateDocument(tabId); } catch (e) { /* 旧版本没有此接口 */ }
   await eda.dmt_EditorControl.waitForDocumentReady(tabId);
 
   // ── 图元 ────────────────────────────────────────────────────────
@@ -53,7 +59,10 @@ try {
   let wires = [];
   try { wires = (await eda.sch_PrimitiveWire.getAll()) || []; } catch (e) { wires = []; }
 
-  // 每个图元的 bbox：用它的引脚范围（两脚件的体积就在引脚之间；符号也同理）
+  // 每个图元的 bbox：用它的引脚范围，再向外膨胀 PAD。
+  // 必须膨胀：竖放两脚件两脚共线 → bbox 宽为 0，而重叠判定要求 ox>0 && oy>0，
+  // 不膨胀的话这类器件永远不会被判重叠（实测 27 个图元里 25 个退化）。
+  phase = 'bbox';
   const items = [];
   for (const c of comps) {
     let pins = [];
@@ -64,28 +73,37 @@ try {
     if (cx !== null) xs.push(cx);
     if (cy !== null) ys.push(cy);
     if (!xs.length || !ys.length) continue;
+    // 只膨胀"退化"的那一维：竖放两脚件两脚共线 → 宽为 0，此时才左右各补 PAD；
+    // 横放件同理补高。非退化维保持精确，避免两侧同时膨胀造成假重叠（实测会产生 7–10 对假阳性）。
+    let x1 = Math.min(...xs), x2 = Math.max(...xs);
+    let y1 = Math.min(...ys), y2 = Math.max(...ys);
+    if (x2 - x1 < 1) { x1 -= PAD; x2 += PAD; }
+    if (y2 - y1 < 1) { y1 -= PAD; y2 += PAD; }
     items.push({
       id: c.primitiveId,
       ref: c.designator || (c.component && c.component.name) || c.componentType,
       kind: c.componentType,
-      bbox: { x1: Math.min(...xs), y1: Math.min(...ys), x2: Math.max(...xs), y2: Math.max(...ys) },
+      bbox: { x1, y1, x2, y2 },
     });
   }
 
   // ── 重叠判定 ────────────────────────────────────────────────────
+  // 只比**器件 × 器件**：电源/地符号本来就是"锚在引脚上"的（设计如此），
+  // 把它们算进来会报一堆假重叠（实测 4–7 对全是 GND × 电容）。
   phase = 'overlap';
+  const parts = items.filter((it) => it.kind === 'part');
   const overlaps = [];
-  for (let i = 0; i < items.length; i++) {
-    for (let j = i + 1; j < items.length; j++) {
-      const a = items[i].bbox, b = items[j].bbox;
+  for (let i = 0; i < parts.length; i++) {
+    for (let j = i + 1; j < parts.length; j++) {
+      const a = parts[i].bbox, b = parts[j].bbox;
       const ox = Math.min(a.x2, b.x2) - Math.max(a.x1, b.x1);
       const oy = Math.min(a.y2, b.y2) - Math.max(a.y1, b.y1);
       // 只有"面积重叠"才算；边缘相切（=0）是正常贴合
       if (ox > 0 && oy > 0) {
         overlaps.push({
-          a: items[i].ref, b: items[j].ref,
+          a: parts[i].ref, b: parts[j].ref,
           area: Number((ox * oy).toFixed(1)),
-          aBbox: items[i].bbox, bBbox: items[j].bbox,
+          aBbox: parts[i].bbox, bBbox: parts[j].bbox,
         });
       }
     }
@@ -99,20 +117,25 @@ try {
   }).map((it) => ({ ref: it.ref, bbox: it.bbox }));
 
   // ── 零长导线 ────────────────────────────────────────────────────
-  // 注意：wire.line 是**扁平点列** [x1,y1,x2,y2,x3,y3,…]，不是 [[x1,y1,x2,y2], …]
+  // 注意：wire.line 是**独立线段四元组** [x1,y1,x2,y2, x1,y1,x2,y2, …]，不是折线点列。
+  // 必须 i+=4：按 i+=2 会把相邻两段的端点拼成"不存在的斜线段"（实测 19 根线里伪造 5 条）。
   phase = 'wires';
   let zeroLen = 0;
   const zeroSamples = [];
+  let badShape = 0;
   for (const w of wires) {
     const line = w.line;
     if (!Array.isArray(line) || line.length < 4) continue;
-    for (let i = 0; i + 3 < line.length; i += 2) {
+    if (line.length % 4 !== 0) badShape++;
+    for (let i = 0; i + 3 < line.length; i += 4) {
       if (line[i] === line[i + 2] && line[i + 1] === line[i + 3]) {
         zeroLen++;
         if (zeroSamples.length < 5) zeroSamples.push([line[i], line[i + 1]]);
       }
     }
   }
+
+  const clean = overlaps.length === 0 && outOfSheet.length === 0 && zeroLen === 0;
 
   return {
     ok: true,
@@ -123,10 +146,15 @@ try {
     outOfSheet,
     zeroLengthWires: zeroLen,
     zeroLengthSamples: zeroSamples,
+    badSegments: badShape,
     textOverlap: 'NOT_CHECKED —— 文字压盖必须导 PNG 人眼看，脚本判不了',
-    verdict: overlaps.length === 0 && outOfSheet.length === 0
-      ? '几何无重叠、无越界；仍需导图目视确认文字不压盖'
-      : '有几何问题，先修再目视',
+    verdict: clean
+      ? '几何无重叠、无越界、无零长线；仍需导图目视确认文字不压盖'
+      : ('有问题：' + [
+        overlaps.length ? '重叠 ' + overlaps.length + ' 对' : null,
+        outOfSheet.length ? '越界 ' + outOfSheet.length + ' 个' : null,
+        zeroLen ? '零长线段 ' + zeroLen + ' 段' : null,
+      ].filter(Boolean).join('、') + '；先修再目视'),
   };
 } catch (e) {
   throw new Error('[' + phase + '] ' + ((e && e.message) || e));

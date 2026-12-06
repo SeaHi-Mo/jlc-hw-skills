@@ -43,6 +43,7 @@ try {
   const page = PAGE_NAME ? (pages.find((p) => String(p.name) === PAGE_NAME) || null) : pages[0];
   if (!page) throw new Error('找不到图页「' + PAGE_NAME + '」，现有：' + pages.map((p) => p.name).join(' / '));
   const tabId = await eda.dmt_EditorControl.openDocument(page.uuid);
+  try { if (eda.dmt_EditorControl.activateDocument) await eda.dmt_EditorControl.activateDocument(tabId); } catch (e) { /* 旧版本没有此接口 */ }
   await eda.dmt_EditorControl.waitForDocumentReady(tabId);
 
   // ── 图元 ────────────────────────────────────────────────────────

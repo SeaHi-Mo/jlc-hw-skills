@@ -1,4 +1,4 @@
-﻿<#
+<#
 .SYNOPSIS
     参考卡片体检：jlc-sch 开画前的门禁。
 .DESCRIPTION
@@ -123,7 +123,8 @@ $nonT4 = @($tiers | Where-Object { $_ -ne 'T4' }).Count
 # ── 连接表：按表头定位「出处」列 ──────────────────────────────────
 $netTable = Get-Table (Get-SectionByKeyword '连接表')
 $netSrcCol = Get-ColIndex $netTable.header '出处'
-$placeholder = '^(<\s*.+\s*>|网上|参考|类似|大概|可能|待补|待定|TBD|TODO|不知道)$'
+# 占位/含糊出处：用**包含匹配**，不锚定整串——"参考网上的""类似设计"这类必须拦住
+$placeholder = '(<\s*.+\s*>|网上|参考|类似|大概|可能|待补|待定|TBD|TODO|不知道)'
 $netMissingSource = 0
 if ($netSrcCol -ge 0) {
     foreach ($r in $netTable.rows) {
