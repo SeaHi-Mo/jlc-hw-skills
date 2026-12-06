@@ -101,6 +101,7 @@ API 与文件格式的事实源是本机客户端的 `doc` 命令族（`lceda-pr
 | [skills/jlc-init/scripts/check-project.js](skills/jlc-init/scripts/check-project.js) | 上面那个体检的 invoke 层实现，也可直接 `--code-file` 调用 |
 | [skills/jlc-init/scripts/launch-eda.ps1](skills/jlc-init/scripts/launch-eda.ps1) | `jlc-init` 自带的启动器副本（不跨 skill 引用） |
 | [skills/jlc-sch/references/schematic-sheet.md](skills/jlc-sch/references/schematic-sheet.md) | `jlc-sch` 自带的图纸规范副本（不跨 skill 引用） |
+| [skills/jlc-sch/scripts/check-card.ps1](skills/jlc-sch/scripts/check-card.ps1) | 参考卡片门禁：章节/来源/连接表出处/待验证，exit 0 才许开画 |
 
 > **每个 skill 自包含**：脚本与 references 都在自己目录下，互不引用。用户只装 `jlc-sch` 时，它不会去读 `jlc-hw` 的文件。代价是少量重复——`launch-eda.ps1`、`schematic-sheet.md` 各有一份副本。
 

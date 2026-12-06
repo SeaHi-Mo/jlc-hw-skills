@@ -100,6 +100,7 @@ API and file-format facts come from the client's own `doc` command family (`lced
 | [skills/jlc-init/scripts/delete-page.js](skills/jlc-init/scripts/delete-page.js) | Delete one schematic page: **requires `confirmed:true`** (refuses otherwise), protects the last page, re-reads after delete |
 | [skills/jlc-init/scripts/launch-eda.ps1](skills/jlc-init/scripts/launch-eda.ps1) | Client launcher copy shipped with `jlc-init` (no cross-skill references) |
 | [skills/jlc-sch/references/schematic-sheet.md](skills/jlc-sch/references/schematic-sheet.md) | Sheet-spec copy shipped with `jlc-sch` (no cross-skill references) |
+| [skills/jlc-sch/scripts/check-card.ps1](skills/jlc-sch/scripts/check-card.ps1) | Reference-card gate: sections, sources, cited rows, open questions; exit 0 before drawing |
 | [skills/jlc-init/scripts/check-project.ps1](skills/jlc-init/scripts/check-project.ps1) | Project health check: client availability + 17 assertions (names, ownership, board count, sheet settings, stray docs); exit 0 only when clean |
 | [skills/jlc-init/scripts/check-project.js](skills/jlc-init/scripts/check-project.js) | The invoke-level implementation behind it; also callable via `--code-file` |
 
