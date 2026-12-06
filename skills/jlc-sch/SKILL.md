@@ -182,6 +182,34 @@ await eda.sch_PrimitiveComponent.createNetFlag('Power', '3V3',  x, y, rot);   //
 
 多行排布（未实测，按同规则推）：换行时行间距沿用 **15**，行内仍上边对齐。
 
+### 网络用什么符号：先分类，再选符号
+
+**电源、地、信号是三类不同的符号，不能都用网络标签糊过去。**
+
+| 网络类型 | 用什么符号 | 调用 |
+|---|---|---|
+| 电源 | `Power` 类符号，名字按来源（`VBUS`/`VBAT`/`VIN`/内部轨） | `createNetFlag('Power', net, x, y, rot)` |
+| 地 | `Ground`（数字地）/ `AnalogGround`（`AGND`） | `createNetFlag('Ground', net, x, y, rot)` |
+| **信号 · 输入** | **`Netport-IN`** | `createNetPort('IN', net, x, y, rot)` |
+| **信号 · 输出** | **`Netport-OUT`** | `createNetPort('OUT', net, x, y, rot)` |
+| **信号 · 双向** | **`Netport-BI`** | `createNetPort('BI', net, x, y, rot)` |
+
+**方向怎么判**：站在**本模块**的视角看信号流向——不是站在整块板子的视角。
+
+| 情形 | 方向 |
+|---|---|
+| 信号从外部**进入**本模块（复位输入、使能、外部中断） | `IN` |
+| 本模块**送出**信号（时钟输出、状态指示、驱动输出） | `OUT` |
+| 线上**两个方向都有**（I²C 的 SDA/SCL、USB 的 D+/D-、SWD 的 SWDIO） | `BI` |
+
+判不准时按 `BI` 画（双向不会错得太离谱），并在卡片"待验证"里记一笔；**不要随手都用 `OUT`**。
+
+```js
+// 信号端口：方向必须选，创建后改名用 setState_Name
+const port = await eda.sch_PrimitiveComponent.createNetPort('BI', 'I2C_SDA', x, y, 0, false);
+// 端口符号名可回读确认：Netport-IN / Netport-OUT / Netport-BI
+```
+
 ### 电源/地符号的摆放位置
 
 **硬规则：符号必须露在电路轮廓之外，不能被元件与走线围成的环路包住。** 埋在电路中间的电源/地符号是不合格的。
@@ -448,13 +476,14 @@ const pins = await eda.sch_PrimitiveComponent.getAllPinsByPrimitiveId(cId);
 // 5. 写线（中间节点不传 net）
 await eda.sch_PrimitiveWire.create([x1, y1, x2, y2]);
 
-// 6. 网络标签 / 电源地符号
-//    电源一律 VCC 符号，只改网络名：USB=VBUS / 电池=VBAT / 宽压 DC=VIN / 内部轨=3V3
-await eda.sch_PrimitiveAttribute.createNetLabel(x, y, '3V3');
-await eda.sch_PrimitiveComponent.createNetFlag('Ground', 'GND', x, y, 0);          // 数字地
-await eda.sch_PrimitiveComponent.createNetFlag('AnalogGround', 'AGND', x, y, 0);   // 模拟地
-await eda.sch_PrimitiveComponent.createNetFlag('Power', '3V3', x, y, 0);           // 内部轨
-// 接 USB 输入时写：createNetFlag('Power', 'VBUS', x, y, 0)
+// 6. 网络符号：按类型选，不要一律用网络标签
+//    电源 → createNetFlag('Power', 名称按来源)
+//    地   → createNetFlag('Ground', 'GND')
+//    信号 → createNetPort(方向, net, x, y, rot)，方向 IN/OUT/BI 按本模块视角判
+await eda.sch_PrimitiveComponent.createNetFlag('Ground', 'GND', x, y, 0);           // 地
+await eda.sch_PrimitiveComponent.createNetFlag('Power', '3V3', x, y, 0);            // 电源（内部轨）
+await eda.sch_PrimitiveComponent.createNetPort('OUT', 'STATUS_LED', x, y, 0, false); // 信号输出
+// 接 USB 输入时写：createNetFlag('Power', 'VBUS', ...)；双向信号写 createNetPort('BI', ...)
 
 // 7. 位号（get([id]) 返回数组；toAsync 之后 await 它自己的 done()）
 const prim = (await eda.sch_PrimitiveComponent.get([cId]))[0];
@@ -542,6 +571,7 @@ await eda.sys_FileSystem.saveFileToFileSystem('D:/out/page.png', png, undefined,
 - [ ] 框：圆角 **20**、线宽 **2**、**点划线**、无填充；名称字号 **30**
 - [ ] 所有元件/走线/框都在可用区内（`x ∈ [20,1150]`，`y ∈ [20,805]`），没压图框与右下标题栏
 - [ ] 电源符号一律 **`Power` 类**且同图统一，网络名按来源：USB=`VBUS`、电池=`VBAT`、宽压 DC=`VIN`、内部轨=`+5V`/`3V3`
+- [ ] **信号网络用 `Netport-IN`/`OUT`/`BI`，方向按本模块视角判对**（没有把双向信号画成 OUT）
 - [ ] 地一律 `Ground`/`GND`（模拟地才用 `AnalogGround`/`AGND`）
 - [ ] 旁路按 10µF + 100nF 成对并联，垂直摆放，上接电源轨、下接地轨
 - [ ] **每个未用引脚都打了非连接标识**（回读 `noConnected === true`），没有留空的脚
