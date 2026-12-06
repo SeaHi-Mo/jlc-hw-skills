@@ -112,6 +112,16 @@ await eda.sch_PrimitiveText.create(
 
 **没有卡片，不开画。** 每块功能电路（电源、主控、接口保护…）都应当有 `jlc-ref` 产的参考卡片，且能过体检。
 
+**"我只是试画一下 / 验证 API / 看看版式"不是例外**——照样要先有卡片。真的要无卡片试画，必须：
+1. 只在一次性工程里画；
+2. 在给用户的每一处描述里都写明"**未验证电路，仅验证版式**"；
+3. 不要把它当作可用的电路交给下游。
+
+> 反例（本 skill 自己犯过）：为了验证绘图风格直接画了一个 5V→3V3 LDO 模块，没过门禁。事后补跑 `jlc-ref` 才发现——
+> `scan-cbb` 对 LDO **零候选**（库内只有降压 DC-DC），`find-datasheet` 只给参数不给应用电路，
+> datasheet PDF 用 `web_fetch` 读不了（`unsupported content type`），于是"输入/输出电容取值、CE 怎么接"
+> 全是凭通用知识填的。门禁补跑直接判**不通过**（4 项待验证未清）。
+
 ```powershell
 pwsh -NoProfile -File <本 skill 目录>/scripts/check-card.ps1 -Path <卡片.md>
 # 机器可读：-Json
