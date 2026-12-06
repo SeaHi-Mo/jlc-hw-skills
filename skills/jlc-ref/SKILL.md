@@ -14,6 +14,28 @@ description: >-
 
 **不做**：器件选型（那是 `jlc-lib`）、画图（`jlc-sch`）。
 
+## 第 0 步：先在库内找（CLI，优先且最快）
+
+客户端综合库里有一类**复用模块（CBB）**：立创体系内为常见芯片准备的**芯片级参考电路块**，命名形如 `C2889165-TMI3113B`（LCSC号-型号）。搜索结果的 `description` 直接给出**功能 / 关键参数 / 接口网名 / 供电 / 封装 / 应用要点**——这就是一份结构化参考设计。
+
+```powershell
+lceda-pro invoke --session <id> --code-file <本 skill 目录>/scripts/find-ref.js `
+  --args '{"keyword":"降压","limit":5}' --timeout 90000
+```
+
+| 想要 | args |
+|---|---|
+| 同时搜复用模块与器件 | `{"keyword":"降压"}` |
+| 只搜复用模块 | `{"keyword":"MP1476","kind":"cbb"}` |
+| 只搜器件（符号/封装/3D/LCSC） | `{"keyword":"MP1476","kind":"device"}` |
+| 按 C 编号精确定位器件 | `{"lcsc":["C316459","C1525"]}` |
+| 看某个复用模块详情 | `{"cbbUuid":"<uuid>","libraryUuid":"<lib>"}` |
+
+**能覆盖**：器件与封装检索、LCSC 号、芯片级参考电路及其参数。
+**不能覆盖**：datasheet PDF、原厂整板参考设计、开源工程 —— 这些走下面的检索顺序。
+
+> 落图接口（供 `jlc-sch` 用）：`SCH_PrimitiveComponent.placeCbbSchematicPage({libraryUuid, cbbUuid, uuid}, x, y)` —— 接口存在，**本机未实测**，先用 `{"cbbUuid":...}` 拿到模块详情里的图页 uuid 再试。
+
 ## 六条铁律
 
 1. **原厂优先**：datasheet 的 Typical Application / 官方参考设计 > 开发板原理图 > 开源平台工程 > 论坛博客。**AI 总结与二手文章只当线索，不作依据**。
@@ -27,6 +49,7 @@ description: >-
 
 | 步 | 查什么 | 怎么查 |
 |---|---|---|
+| 0 | **库内复用模块（CBB）** | `scripts/find-ref.js`（CLI，见上）——命中就直接拿到参数与接口网名 |
 | 1 | 芯片 datasheet | 型号 + `datasheet pdf`；优先厂商官网，其次立创商城器件页 |
 | 2 | 应用笔记 / 参考设计 | 型号 + `reference design` / `typical application` / `app note` / `hardware design guidelines` |
 | 3 | 官方 EVB / 模组手册 | 模组型号 + `原理图` / `schematic`；模组厂商的应用电路章节 |
