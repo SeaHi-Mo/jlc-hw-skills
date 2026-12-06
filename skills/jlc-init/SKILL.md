@@ -1,0 +1,133 @@
+---
+name: jlc-init
+description: >-
+  新建嘉立创EDA（EasyEDA Pro）硬件工程。当用户要"建个新工程/新项目/开个板子"、从零开始一块电路板时使用。
+  先用 ask 工具问清工程名称，再创建工程，并把原理图、PCB 按工程名称派生命名（<工程名>-SCH / <工程名>-PCB），
+  全程通过 lceda-pro CLI 完成，最后回读校验命名是否落地。Trigger on: "新建工程", "创建工程",
+  "建个项目", "开个新板子", "从零开始", "初始化工程", "new project", "create project"。
+---
+
+# jlc-init · 新建硬件工程
+
+## 何时用
+
+- 用户要从零做一块板，还没有工程
+- 需要一块干净的空工程（只要骨架：工程 + 原理图 + PCB，不含电路）
+
+**不做**：往已有工程里加原理图/PCB（那是 `jlc-sch` / `jlc-pcb` 的事）。
+
+## 第 0 步：确认通道
+
+```powershell
+lceda-pro doctor | Out-String      # connected=false 时先 lceda-pro open，拿它返回的 session id
+lceda-pro session list | Out-String
+```
+
+后续所有操作都走 `lceda-pro invoke --session <id> --code …`。这是 CLI 唯一的写通道，**不要**改用 bridge、扩展或其它进程内调用。
+
+## 第 1 步：必须问工程名称（不要自己编）
+
+用宿主的提问工具问，**一次只问这一件事**：
+
+- DSH：`ask_user_question`，一个问题，允许自由输入（不要只给几个选项）
+- 其它宿主：用对话直接问一次
+
+提问要点：
+
+- 问"新工程叫什么名字？"，说明这个名字会同时决定原理图和 PCB 的名字
+- 用户没给名字就**停下来等**，不要用"New Project"之类的默认名替他决定
+- 拿到后 `trim`，为空则重问一次
+
+## 第 2 步：命名规则（派生，不额外问）
+
+设用户给的名称为 `NAME`：
+
+| 对象 | 命名 | 说明 |
+|---|---|---|
+| 工程友好名 | `NAME` | 原样使用，可含中文 |
+| 工程内部名 | 省略，交由客户端派生 | 内部名只允许 `a-zA-Z0-9-`，中文名派生会失败时按第 8 条兜底 |
+| 原理图 | `NAME-SCH` | 用户一眼能看出是原理图 |
+| PCB | `NAME-PCB` | 同上 |
+| 板子（Board） | 跟随原理图 | `createBoard` 会用原理图名作板名，不额外改名 |
+
+原则：**只有工程名称要问，其余全部按规则派生**，不要再弹问题。
+
+## 第 3 步：创建（一次 invoke 完成）
+
+```javascript
+const NAME = '<用户给的工程名称>';
+
+// 1. 建工程（不指定内部名，交客户端派生）
+const projectUuid = await eda.dmt_Project.createProject(NAME);
+if (!projectUuid) throw new Error('createProject 返回 undefined');
+
+// 2. 打开它——新建工程不会自动成为当前工程，后续文档操作都在"当前工程"里
+await eda.dmt_Project.openProject(projectUuid);
+if (!(await eda.dmt_Project.waitForReady())) throw new Error('工程树未就绪');
+
+// 3. 建原理图与 PCB（新工程不含任何文档）
+const schUuid = await eda.dmt_Schematic.createSchematic();
+const pcbUuid = await eda.dmt_Pcb.createPcb();
+if (!schUuid || !pcbUuid) throw new Error('创建原理图/PCB 失败');
+await eda.dmt_Project.waitForReady();
+
+// 4. 改名：只对「已打开」的文档生效，必须先开文档并等它就绪
+const schInfo = await eda.dmt_Schematic.getSchematicInfo(schUuid);
+const schTab = await eda.dmt_EditorControl.openDocument(schInfo.page[0].uuid);
+await eda.dmt_EditorControl.waitForDocumentReady(schTab);
+const schRenamed = await eda.dmt_Schematic.modifySchematicName(schUuid, NAME + '-SCH');
+
+const pcbTab = await eda.dmt_EditorControl.openDocument(pcbUuid);
+await eda.dmt_EditorControl.waitForDocumentReady(pcbTab);
+const pcbRenamed = await eda.dmt_Pcb.modifyPcbName(pcbUuid, NAME + '-PCB');
+
+// 5. 关联成一块 Board（不传则原理图/PCB 是游离文档）
+const boardName = await eda.dmt_Board.createBoard(schUuid, pcbUuid);
+
+// 6. 回读校验（英文名可能被归一化为小写，按不区分大小写比较）
+await eda.dmt_Project.waitForReady();
+const s2 = await eda.dmt_Schematic.getSchematicInfo(schUuid);
+const p2 = await eda.dmt_Pcb.getPcbInfo(pcbUuid);
+return {
+  projectUuid,
+  board: boardName,
+  schRenamed, pcbRenamed,
+  schName: s2 && s2.name,
+  pcbName: p2 && p2.name,
+};
+```
+
+> 方法名如有变动，先用 `lceda-pro doc api --search <关键词>` 核对，不要凭记忆改。
+
+## 第 4 步：验收（三条都必须成立）
+
+- [ ] `createProject` 返回了非空 UUID
+- [ ] 回读的 `schName` / `pcbName` 与 `NAME-SCH` / `NAME-PCB` **不区分大小写相等**
+- [ ] `createBoard` 返回了板名（非 `undefined`）
+
+任一条不成立就重试一次；仍失败则如实报告"哪一步返回了什么"，**不要声称已创建成功**。
+
+## 第 5 步：报告
+
+给用户一张表，值用**回读值**（不是预期值）：
+
+| 项 | 值 |
+|---|---|
+| 工程名 | 回读的工程友好名 |
+| 工程 UUID | … |
+| 原理图 | `<NAME>-SCH` |
+| PCB | `<PCB>` |
+| 板子 | … |
+
+如果实际名称与预期只差大小写，明确说"客户端把英文名归一化为小写"，不要含糊成"已改为 xxx"。
+
+## 坑
+
+1. **新建工程不含任何文档**：`createProject` 之后 `getAllBoardsInfo` 等全是空数组，原理图/PCB 必须显式创建。
+2. **新建工程不会自动打开**：不 `openProject` 就继续建文档，会建到上一个工程里去。
+3. **改名只对已打开的文档生效**：不 `openDocument` + `waitForDocumentReady` 直接改名，返回 `false` 且没有任何报错提示。
+4. **`createSchematic(boardName)` 的参数是"所属板子"**，不是原理图名；想要"原理图叫 X"必须用 `modifySchematicName`。
+5. **工程树是强制异步的**：创建/改名后立刻读会拿到旧值，先 `waitForReady()` 再回读。
+6. **工程内部名有字符限制**（仅 `a-zA-Z0-9-`）：中文名交给客户端派生；若 `createProject` 返回 `undefined`，改用 `NAME` 的 ASCII 化结果（非 `a-zA-Z0-9-` 一律替换为 `-`，压掉连续 `-`，去首尾 `-`；为空则用 `p-<时间戳>`）再试一次。
+7. **在线模式下删不掉工程**：`deleteProject` 会返回 `false`（实测 `mode query` 为 `ONLINE` 时如此）。所以**不要建测试工程来验证**；验证只做回读。真要清理请让用户在 GUI 里删。
+8. **别在 skill 里写死任何本机路径**：工程位置、客户端安装路径都由用户环境决定，需要路径时从用户输入或 CLI 输出里取。
