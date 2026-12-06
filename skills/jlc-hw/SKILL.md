@@ -15,8 +15,17 @@ description: >-
 ## 运行环境
 
 - **客户端**：[嘉立创EDA](https://lceda.cn/)（EasyEDA Pro；中文「嘉立创EDA专业版」，英文 **EasyEDA**，是同一个产品）。调用任何 API 前先确认它开着、且已连上。
-- **执行通道**：`easyeda-api` 的 bridge，默认 `http://localhost:49620`。连不上先查 bridge 进程与 EDA 窗口连接状态，别顺着往下试。
+- **执行通道**（详见 `references/execution-channels.md`）：
+
+  | 通道 | 入口 | 首选场景 |
+  |---|---|---|
+  | CLI | `lceda-pro`（国内）/ `easyeda-pro`（国际），配 `easyeda-cli` skill | 脚本化：开工程、导出网表/BOM/Gerber/STEP/截图 |
+  | bridge | `http://localhost:49620`，配 `easyeda-api` skill | 编辑器内 JS、扩展调试 |
+  | MCP | `lceda-pro --mcp http --port <n>` | 反复调用、不想每次起进程 |
+
 - **单位**：原理图 `0.01 inch`（10 mil）；PCB `1 mil`。两套单位混用是"图放歪了"的头号原因。
+- **PowerShell 陷阱**：`lceda-pro` 的 stdout 用 `$x = & …` 或 `> file` **抓不到**，必须 `| Out-String`。见 references。
+
 
 ## 全流程与出口判据
 
@@ -44,7 +53,7 @@ description: >-
 
 ## 全局铁律
 
-1. **API 只查 `easyeda-api`**。方法名、签名、坐标单位、执行环境限制，一律以该 skill 的 references 为准。**绝不凭记忆写 API 名**——凭记忆写出来的名字通常"看起来对、跑起来 undefined"。
+1. **API 与命令一律现场查，绝不凭记忆**。API 事实查 `easyeda-api` 的 references；CLI 命令查本机 `lceda-pro --help` 与 `lceda-pro doc …`（客户端版本之间会变）。两处冲突时以本机 `doc` 为准。凭记忆写出来的名字通常"看起来对、跑起来 undefined"。
 2. **单位先确认再算**：原理图坐标是 `0.01 inch`（10 mil），PCB 坐标是 `1 mil`。混用单位是最常见的"图放歪了"根因。
 3. **先测量后布局**：符号引脚跨度、文字宽度一律现场读回（`getAllPinsByPrimitiveId`），不套用"0402 就是多少"的经验值。
 4. **程序说通了不算通**：EDA 返回 success 只代表调用没报错。验收必须是网表、DRC 报告、导出图、万用表读数这类**外部可核对**的东西。
