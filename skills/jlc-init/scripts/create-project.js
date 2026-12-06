@@ -76,6 +76,28 @@ async function readSheet(pageUuid) {
   };
 }
 
+// ── 依赖自检：唯一的运行时依赖是桌面客户端本身（版本门槛），缺失/过低给出下载指引 ──
+function preflight() {
+  const MIN = '4.1.83';   // Source API 门槛；推荐 4.1.118+
+  if (typeof eda === "undefined" || !eda.sys_Environment) {
+    throw new Error('不在编辑器环境里 —— 必须通过 lceda-pro invoke 在桌面客户端中执行');
+  }
+  if (!eda.sys_Environment.isClient()) {
+    throw new Error('当前不是桌面客户端（浏览器版不支持 CLI / Source API）。请安装桌面客户端：https://lceda.cn/page/download');
+  }
+  const v = String(eda.sys_Environment.getEditorCurrentVersion() || "");
+  const cmp = (a, b) => {
+    const pa = a.split(/[.\-+]/).map((n) => parseInt(n, 10) || 0);
+    const pb = b.split(/[.\-+]/).map((n) => parseInt(n, 10) || 0);
+    for (let i = 0; i < 3; i++) { const d = (pa[i] || 0) - (pb[i] || 0); if (d) return d; }
+    return 0;
+  };
+  if (cmp(v, MIN) < 0) {
+    throw new Error('客户端版本过低：当前 ' + v + '，至少需要 ' + MIN + '（推荐 4.1.118+）。请升级：https://lceda.cn/page/download');
+  }
+  return v;
+}
+const editorVersion = preflight();
 try {
   // ── dryRun：只读 ────────────────────────────────────────────────
   if (DRY) {
@@ -228,6 +250,7 @@ try {
   return {
     ok: true,
     projectUuid,
+    editorVersion,
     boardCount: finalBoards.length,
     boardName: fb.name,
     schName: fb.schematic && fb.schematic.name,

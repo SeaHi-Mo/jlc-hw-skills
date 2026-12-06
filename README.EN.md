@@ -54,7 +54,18 @@ ln -s "$PWD/jlc-hw-skills/skills/"* ~/.dsh/skills/     # or copy
 | Dependency | Notes |
 |---|---|
 | Desktop client | CLI needs v4.1.70+; Source APIs v4.1.83+; persist wait v4.1.106+; canvas-consistency wait v4.1.118+ |
-| Script runtime | PowerShell 5.1+ for `skills/jlc-hw/scripts/detect-eda-cli.ps1` (PowerShell only, no Node needed) |
+| Script runtime | PowerShell 5.1+ for the `*.ps1` wrappers only; **`jlc-init/scripts/*.js` do not need Node** — they run inside the editor |
+
+### Dependency self-check
+
+Scripts do not just fail with "not found"; they check first and then point you at the fix:
+
+| Script | Checks | When missing |
+|---|---|---|
+| `*.ps1` wrappers | PowerShell ≥ 5.1, whether `lceda-pro` exists | Prints the PowerShell upgrade link / client download page (`lceda.cn/page/download`, `easyeda.com/page/download`) |
+| `jlc-init/scripts/*.js` | desktop client (`isClient()`), editor version ≥ `4.1.83` | Throws with the same links; the actual `editorVersion` is returned in the result |
+
+Why: the `.js` files target the **editor runtime**, so Node is irrelevant; what actually goes missing is the client itself, or it is too old (Source APIs have version gates).
 
 API and file-format facts come from the client's own `doc` command family (`lceda-pro doc api` / `doc format`), which tracks the installed version. This suite deliberately ships **no** copy of an API catalog that would go stale.
 

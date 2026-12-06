@@ -27,6 +27,13 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+
+# PowerShell 版本自检（本套件脚本需要 5.1+）
+if ($PSVersionTable.PSVersion.Major -lt 5) {
+    Write-Output ('需要 PowerShell 5.1+（当前 ' + $PSVersionTable.PSVersion + '）。升级：https://aka.ms/powershell')
+    exit 1
+}
+
 $scriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 $checkJs = Join-Path $scriptDir 'check-project.js'
 
@@ -75,7 +82,7 @@ if ($Exe) {
         if ($cmd) { $exePath = $cmd.Source; break }
     }
 }
-if (-not $exePath) { Fail '未找到 lceda-pro / easyeda-pro（用 -Exe 指定路径，或先安装客户端）' }
+if (-not $exePath) { Fail ('未找到 lceda-pro / easyeda-pro。' + '安装/升级指引：国内 https://lceda.cn/page/download ，国际 https://easyeda.com/page/download 。安装后确认 lceda-pro 在 PATH，或用 -Exe 指定完整路径。本套件不需要 Node.js。') }
 
 # ── 2. 端点 + 会话 ───────────────────────────────────────────────
 $doctor = Convert-Envelope (Invoke-Cli -FilePath $exePath -Arguments @('doctor'))
@@ -126,6 +133,7 @@ if ($Json) {
 
 $mark = { param($ok) if ($ok) { '✓' } else { '✗' } }
 Write-Output '嘉立创EDA 工程体检'
+if ($report.editorVersion) { Write-Output ("  编辑器 : " + $report.editorVersion) }
 Write-Output ("  工程   : " + $report.project.friendlyName + "  (" + $report.project.uuid + ")")
 if ($report.board) {
     Write-Output ("  板     : " + $report.board.name)

@@ -54,7 +54,7 @@ $candidates = if ($Exe) { @($Exe) } else {
 $found = @($candidates | Where-Object { $_ -and (Test-Path -LiteralPath $_) } | Select-Object -Unique)
 
 if ($found.Count -eq 0) {
-    $msg = '未找到 lceda-pro / easyeda-pro。请安装嘉立创EDA专业版桌面客户端 v4.1.70+，或用 -Exe 指定路径。'
+    $msg = '未找到 lceda-pro / easyeda-pro。' + '安装/升级指引：国内 https://lceda.cn/page/download ，国际 https://easyeda.com/page/download 。安装后确认 lceda-pro 在 PATH，或用 -Exe 指定完整路径。本套件不需要 Node.js。'
     if ($Text) { Write-Output $msg } else { Write-Output (@{ ok = $false; error = $msg } | ConvertTo-Json -Depth 4) }
     exit 1
 }

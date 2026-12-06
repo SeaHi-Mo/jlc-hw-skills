@@ -30,6 +30,13 @@ param(
 
 $ErrorActionPreference = 'Stop'
 
+# PowerShell 版本自检（本套件脚本需要 5.1+）
+if ($PSVersionTable.PSVersion.Major -lt 5) {
+    Write-Output ('需要 PowerShell 5.1+（当前 ' + $PSVersionTable.PSVersion + '）。升级：https://aka.ms/powershell')
+    exit 1
+}
+
+
 function Invoke-Cli {
     param([string]$FilePath, [string[]]$Arguments)
     # 原生命令的 stderr 在 $ErrorActionPreference=Stop 下会变成终止错误，
@@ -95,7 +102,7 @@ if ($Exe) {
 }
 
 if (-not $exePath) {
-    Write-Fail '未找到 lceda-pro / easyeda-pro。请先安装嘉立创EDA专业版桌面客户端（v4.1.70+），或用 -Exe 指定路径。'
+    Write-Fail ('未找到 lceda-pro / easyeda-pro。' + '安装/升级指引：国内 https://lceda.cn/page/download ，国际 https://easyeda.com/page/download 。安装后确认 lceda-pro 在 PATH，或用 -Exe 指定完整路径。本套件不需要 Node.js。')
 }
 
 # ── 2. 有 alive 会话就复用 ───────────────────────────────────────

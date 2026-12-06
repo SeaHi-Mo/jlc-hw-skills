@@ -52,7 +52,18 @@ ln -s "$PWD/jlc-hw-skills/skills/"* ~/.dsh/skills/     # 或者复制
 | 外部依赖 | 说明 |
 |---|---|
 | 桌面客户端 | CLI 需 v4.1.70+；Source API v4.1.83+；落盘等待 v4.1.106+；画布一致性 v4.1.118+ |
-| 脚本运行环境 | PowerShell 5.1+（`skills/jlc-hw/scripts/detect-eda-cli.ps1`，只用 PowerShell，无需 Node） |
+| 脚本运行环境 | PowerShell 5.1+（仅 `*.ps1` 外壳）；**`jlc-init/scripts/*.js` 不需要 Node**——它们在编辑器里跑 |
+
+### 依赖自检与安装指引
+
+脚本不会只说一句"not found"就退出，而是**先自检、再给安装/升级指引**：
+
+| 脚本 | 自检什么 | 缺失时 |
+|---|---|---|
+| `*.ps1` 外壳 | PowerShell ≥ 5.1、`lceda-pro` 是否存在 | 打印 PowerShell 升级链接 / 客户端下载页（国内 `lceda.cn/page/download`、国际 `easyeda.com/page/download`） |
+| `jlc-init/scripts/*.js` | 是否桌面客户端（`isClient()`）、编辑器版本是否 ≥ `4.1.83` | 抛错并附同样的下载/升级链接，`editorVersion` 会回带在结果里 |
+
+之所以要自检：`.js` 的目标环境是**编辑器内部**，Node 用不上；真正会缺的是客户端本身或版本太旧（`Source API` 等能力有版本门槛）。
 
 API 与文件格式的事实源是本机客户端的 `doc` 命令族（`lceda-pro doc api` / `doc format`），跟着客户端版本走，本套件不复制一份可能过期的 API 目录。
 
