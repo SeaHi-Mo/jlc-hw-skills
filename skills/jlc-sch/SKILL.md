@@ -722,6 +722,9 @@ lceda-pro invoke --session <id> --code-file <本 skill 目录>/scripts/check-net
 
 自动命名网络（`$1N…`）不要求符号，只要求被导线连上——它们是内部节点，本来就不该有名字。
 
+> **已知局限**：承载表按**当前页**建，网表按**整张原理图**取。若某网络只在对页有电源符号，
+> 本页会被判 `invisible`（跨页假阳性）。跨页网络请两页都跑，或人工确认。
+
 实测 `主控` 页：`SWDIO`、`SWCLK` 的 `carrier = label` → 进 `noDirection`，正是"用了无方向标签"的典型。
 
 
