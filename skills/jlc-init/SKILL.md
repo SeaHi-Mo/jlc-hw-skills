@@ -1,7 +1,7 @@
 ---
 name: jlc-init
 description: >-
-  新建嘉立创EDA 工程，或在已有工程里加板/加图页：先用 ask 问名称 → 按名派生。EN: new project, create project, add board, add page, jlc-init
+  新建嘉立创EDA 工程，或在已有工程里加板/加图页/删图页：先用 ask 问名称（删除必须 ask 确认）→ 按名派生。EN: new project, create project, add board, add page, delete page, jlc-init
 ---
 
 # jlc-init · 新建硬件工程
@@ -292,6 +292,61 @@ lceda-pro invoke --session <会话 id> `
 2. **新建后工程树异步**，立刻读常常读不到 → 脚本已轮询等待，别自己再写一遍。
 3. **改名返回值不可信**，只认回读（同原理图/PCB 改名）。
 4. **多图页 ≠ 多原理图**：图页挂在同一个原理图下；跨原理图请用 `add-board.js` 或直接新建原理图。
+
+## 场景 D：删除图页（**强制 ask 确认**）
+
+删除图页**不可逆**，所以它比其它场景多一层门禁：**先用 ask 问，拿到明确同意，才带 `confirmed:true` 调用**。脚本本身也会拒绝没有 `confirmed` 的调用（`NEED_CONFIRM`），两道闸。
+
+### 1. 先列出现有图页（只读）
+
+```powershell
+lceda-pro invoke --session <会话 id> --code-file <本 skill 目录>/scripts/delete-page.js --args '{"dryRun":true}'
+```
+
+返回 `pages`（现有页名）、`canDelete`（只剩 1 页时为 `false`）、`needsConfirm:true`。
+
+### 2. **必须**用 ask 工具确认
+
+把要删的页放进**选项**里，让用户点选，同时写清后果：
+
+```json
+ask_user_question({ "questions": [
+  { "id": "confirm_delete_page", "header": "删除图页",
+    "question": "确认删除图页「P2-电源」？该页上的电路会被一起删除，且不可恢复。图中其余图页不受影响。",
+    "options": [
+      { "label": "确认删除 P2-电源", "description": "不可恢复；其余图页保留" },
+      { "label": "取消", "description": "不做任何改动" } ] } ] })
+```
+
+| 规则 | 说明 |
+|---|---|
+| **无论用户当前口头说得多明确，都要问这一次** | "删掉 P2" 不等于确认，必须看到选项确认 |
+| 用户没选 / 选了取消 | 立即停止，报告"未删除" |
+| 用户一次要删多页 | **一页一问**，不要合并确认 |
+| 宿主没有提问工具 | 文字问 + 结束本轮；**不许**用 `confirmed:true` 猜 |
+
+### 3. 用户确认后执行
+
+```powershell
+lceda-pro invoke --session <会话 id> `
+  --code-file <本 skill 目录>/scripts/delete-page.js `
+  --args '{"name":"P2-电源","confirmed":true}' `
+  --timeout 120000
+```
+
+### 4. 验收
+
+- [ ] `ok` 为真，`deleted.name` 就是用户确认的那一页
+- [ ] `pageCount` = 删前 **-1**
+- [ ] `pages` 里不再有该页，其余页名原样保留
+
+### 守卫与坑
+
+1. **没有 `confirmed:true` 一律拒绝**（`NEED_CONFIRM`），且报错里会写明"本次未删除任何东西"。
+2. **只剩 1 页时拒绝删除**——原理图至少要有一页。
+3. **按名字找不到/重名**：会报错并列出可选页；重名时改用 `pageUuid`。
+4. `deleteSchematicPage` 的返回值同样不可信，脚本以**回读图页列表**为准，并校验数量 -1。
+5. 删的是**图页**，不是原理图；要删整个原理图用 `deleteSchematic`（后果更重，同样必须先 ask）。
 
 ## 工程级的删除 / 重命名：只能手动作业
 

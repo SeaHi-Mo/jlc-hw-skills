@@ -96,6 +96,7 @@ API and file-format facts come from the client's own `doc` command family (`lced
 | [skills/jlc-init/scripts/create-project.js](skills/jlc-init/scripts/create-project.js) | Create a project and rename its default board/schematic/PCB (fallback rebuild, read-back retry, sheet checks, dryRun) |
 | [skills/jlc-init/scripts/add-board.js](skills/jlc-init/scripts/add-board.js) | Add a board to the current project and rename it (same fallback and guards) |
 | [skills/jlc-init/scripts/add-page.js](skills/jlc-init/scripts/add-page.js) | Add a schematic page under one schematic and name it (duplicate guard, async polling, sheet checks, dryRun) |
+| [skills/jlc-init/scripts/delete-page.js](skills/jlc-init/scripts/delete-page.js) | Delete one schematic page: **requires `confirmed:true`** (refuses otherwise), protects the last page, re-reads after delete |
 | [skills/jlc-init/scripts/launch-eda.ps1](skills/jlc-init/scripts/launch-eda.ps1) | Client launcher copy shipped with `jlc-init` (no cross-skill references) |
 | [skills/jlc-sch/references/schematic-sheet.md](skills/jlc-sch/references/schematic-sheet.md) | Sheet-spec copy shipped with `jlc-sch` (no cross-skill references) |
 | [skills/jlc-init/scripts/check-project.ps1](skills/jlc-init/scripts/check-project.ps1) | Project health check: client availability + 17 assertions (names, ownership, board count, sheet settings, stray docs); exit 0 only when clean |
