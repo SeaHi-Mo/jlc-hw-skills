@@ -31,6 +31,23 @@ const PITCH = Number.isFinite(Number(args.pitch)) ? Number(args.pitch) : 10;
 // 统一向外膨胀 PAD（默认 8），把"符号本体"也算进去。
 const PAD = Number.isFinite(Number(args.pad)) ? Number(args.pad) : 8;
 
+// ── 整组探测（退耦电容组等）────────────────────────────────────
+// group = { count, cols, pitchX, pitchY }
+// 组的外接矩形 = (cols-1)*pitchX + w  ×  (rows-1)*pitchY + h
+const GROUP = args.group && Number(args.group.count) > 0 ? args.group : null;
+const GRP = GROUP ? (() => {
+  const count = Math.max(1, Math.floor(Number(GROUP.count)));
+  const cols = Math.max(1, Math.floor(Number(GROUP.cols) || count));
+  const rows = Math.ceil(count / cols);
+  const pitchX = Number.isFinite(Number(GROUP.pitchX)) ? Number(GROUP.pitchX) : 40;
+  const pitchY = Number.isFinite(Number(GROUP.pitchY)) ? Number(GROUP.pitchY) : 60;
+  return {
+    count, cols, rows, pitchX, pitchY,
+    w: (cols - 1) * pitchX + RECT.w,
+    h: (rows - 1) * pitchY + RECT.h,
+  };
+})() : null;
+
 let phase = 'init';
 const num = (v) => (typeof v === 'number' && isFinite(v) ? v : null);
 
@@ -124,7 +141,11 @@ try {
     return hits;
   };
 
-  const cand = mkRect(RECT.x, RECT.y, RECT.w, RECT.h);
+  // 单件尺寸；整组探测时用组的外接矩形
+  const W = GRP ? GRP.w : RECT.w;
+  const H = GRP ? GRP.h : RECT.h;
+
+  const cand = mkRect(RECT.x, RECT.y, W, H);
   const hits = test(cand);
 
   // 找空位：先向右、再向下
@@ -133,7 +154,7 @@ try {
     outer:
     for (let dy = 0; dy <= 200; dy += PITCH) {
       for (let dx = PITCH; dx <= 600; dx += PITCH) {
-        const r = mkRect(RECT.x + dx, RECT.y - dy, RECT.w, RECT.h);
+        const r = mkRect(RECT.x + dx, RECT.y - dy, W, H);
         if (test(r).length === 0) { suggest = { x: RECT.x + dx, y: RECT.y - dy }; break outer; }
       }
     }
@@ -143,7 +164,12 @@ try {
     ok: true,
     editorVersion,
     page: page.name,
-    area: { x: RECT.x, y: RECT.y, w: RECT.w, h: RECT.h },
+    area: { x: RECT.x, y: RECT.y, w: W, h: H },
+    group: GRP ? {
+      count: GRP.count, cols: GRP.cols, rows: GRP.rows,
+      pitchX: GRP.pitchX, pitchY: GRP.pitchY,
+      note: '整组外接矩形；建议用 suggest 或自己挪整组，不要拆散',
+    } : null,
     free: hits.length === 0,
     hits: hits.slice(0, 12),
     hitCount: hits.length,

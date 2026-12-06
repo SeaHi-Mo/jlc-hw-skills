@@ -342,8 +342,21 @@ lceda-pro invoke --session <id> --code-file <本 skill 目录>/scripts/check-spa
 | 参数 | 含义 |
 |---|---|
 | `x,y` | 拟占区域的**左上角**（`y` 是上边，向下扩展） |
-| `w,h` | 区域宽高 |
+| `w,h` | 区域宽高（单件尺寸） |
 | `pad` | 器件 bbox 的膨胀量，默认 8（见下方"为什么需要 pad"） |
+| `group` | **整组探测**：`{count, cols, pitchX, pitchY}`，见下 |
+
+**整组探测**（退耦电容组这类"一次放一排"的场景）：
+
+```powershell
+--args '{"pageName":"主控","x":600,"y":700,"w":40,"h":40,
+         "group":{"count":6,"cols":3,"pitchX":40,"pitchY":80}}'
+```
+
+- 组的外接矩形 = `(cols−1)×pitchX + w` 宽、`(rows−1)×pitchY + h` 高，`rows = ceil(count/cols)`
+- 返回里的 `group` 会回显算出来的行列与间距，`area` 是**整组**尺寸
+- `free` 判断的是"整块能不能放下"——**不要拆散成单颗去探**，否则拼起来才发现放不下
+
 
 返回：
 
