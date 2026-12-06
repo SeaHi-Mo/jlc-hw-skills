@@ -298,7 +298,9 @@ const png = await eda.sch_ManufactureData.getPngFile('page', { width: 4096 });
 await eda.sys_FileSystem.saveFileToFileSystem('D:/out/page.png', png, undefined, true);
 ```
 
-- 多图页时返回的是 **zip**（固定名 `schematic.zip`），保存时自己改名，别和 SVG 导出互相覆盖。
+- **多图页时导出的是 ZIP，不是 PNG**（实测文件头 `50 4B`）。里面每页一张：
+  `SCH_<原理图名>_<序号>-<图页名>_<日期>.png`，解压后按图页名取你要的那张（例：`SCH_SCHTEST-SCH_2-P2-5V转3V3_2026-12-06.png`）。
+- 单图页才是 PNG。所以"存成 .png 却打不开"先看文件头，别怀疑导出失败。
 - **不要用 `sys_FileSystem.saveFile`**：它会弹保存对话框，CLI 下没人点——本 skill 禁用模态框接口。
 - `saveFileToFileSystem` 需要外部交互权限；无头窗口调 `invoke` 时加 `--ext-uuid eda`。写不出去就如实说"没做目检"，不要假装看过。
 
@@ -317,5 +319,7 @@ await eda.sys_FileSystem.saveFileToFileSystem('D:/out/page.png', png, undefined,
 3. **交叉 ≠ 连通，共享端点才连通**：两条线十字交叉默认**不连**；只有形成共享端点（T 型接头）才连。反过来说，**同一网络拆成多段 WIRE、即使端点相同也不连通**；共线的相邻段会被合并，拆长线要分次调用并验证。
 4. **大改版式别挪图元，删页重建**（`deleteSchematicPage` + `createSchematicPage`）。
 5. **单次 invoke 默认 60s**（`--timeout` 默认 60000 ms）：按 ~60 个图元操作一批，超时前主动拆成 2–3 批。
-6. 位号不设置 → 网表无法核对 → 后面所有阶段都在猜。
+6. **位号是"全工程唯一"，不是页内唯一**：第 2 页写 `setState_Designator('C101')` 而第 1 页已有 C101 时，系统会**静默改成 `C1`**（实测）。按页分段编号（第 1 页 `R101/C101`，第 2 页 `R201/C201`），改完用网表核对位号。
+7. **两脚无源件有固定朝向**：0° 时 `pins['1']` 在左、`pins['2']` 在右。接反就把电容**串进信号通路**——网表里"都连上了"，实际直流断路。布线前先读引脚再决定 1/2 脚接哪边。
+8. 位号不设置 → 网表无法核对 → 后面所有阶段都在猜。
 
