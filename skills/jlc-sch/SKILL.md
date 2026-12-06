@@ -33,6 +33,81 @@ description: >-
 
 先想清楚"要画什么"，再调 API。**先画后想**的返工成本是重画整页。
 
+## 绘图风格（强制，5 条）
+
+违反任一条都要重画——不要"先这样，后面再改"。
+
+### 1. 一切 EDA 操作只走 CLI
+
+所有动作通过 `lceda-pro invoke`（`--code-file` 传脚本）完成。**不允许** GUI 手改、bridge 直连、或在扩展里手动执行：
+CLI 每一步都能回读校验，手工操作既不可复现，也无法验收。
+
+### 2. 元件与走线不得压到图框
+
+A4 图纸 = `1170 × 825`（坐标单位 `0.01 inch`，即 297×210mm），**可用区内缩 20**：
+
+```
+x ∈ [20, 1150]     y ∈ [20, 805]
+```
+
+元件体、引脚、走线、模块矩形框**全部**落在这个范围内；右下角还有标题栏，别把电路排进去。
+
+### 3. 每个电路模块先画非电气矩形框，名称写在框内左上角
+
+**先框后件**：框是模块的边界，也是排版依据。
+
+```js
+const LT = 3;   // eda.ESCH_PrimitiveLineType.DOT_DASHED（点划线）
+
+const rect = await eda.sch_PrimitiveRectangle.create(
+  x, y, w, h,
+  20,        // 圆角半径：属性面板的 0.2 → 20
+  0,         // rotation
+  null,      // color 默认
+  'none',    // 无填充（保持"非电气"外观）
+  2,         // 线宽
+  LT,        // 点划线
+  null,      // fillStyle 默认
+  null       // 不绑定图页
+);
+
+await eda.sch_PrimitiveText.create(
+  x + 15, y - 15, '5V 转 3V3',
+  0, null, null,
+  30,        // 字号：属性面板的 0.3 → 30
+  false, false, false,
+  1          // alignMode = LEFT_TOP（左上对齐）
+);
+```
+
+| 属性 | 面板值 | API 里要写 |
+|---|---|---|
+| 圆角半径 | `0.2` | **`20`** |
+| 线宽 | `2` | `2` |
+| 线型 | 点划线 | `ESCH_PrimitiveLineType.DOT_DASHED`（= 3） |
+| 字号 | `0.3` | **`30`** |
+| 颜色 / 填充 / 字体 | 默认 | `null` / `'none'` / `null` |
+
+> ⚠️ **单位换算是最容易错的地方**：API 坐标单位是 `0.01 inch`，面板显示的 `0.2`/`0.3` 是 inch，**要 ×100**。
+> 实测写成 `0.2`/`0.3` 时，圆角几乎不可见、字号小到在 4096 宽导出图里完全看不见。
+
+### 4. GND 优先数字地，模拟地一律 AGND
+
+| 用途 | 调用 | 网络名 |
+|---|---|---|
+| 数字地（默认优先） | `createNetFlag('Ground', 'GND', x, y, 0)` | `GND` |
+| 模拟地 | `createNetFlag('AnalogGround', 'AGND', x, y, 0)` | `AGND` |
+
+模拟地**网络名必须写 `AGND`**，不能写 `GND`——否则网表里和数字地合并，PCB 阶段再也分不开。
+两种地朝向相同（`rotation = 0` 朝下、引脚在上；反过来用 `180`）。
+
+### 5. 同页多模块：第一个模块从图纸左上角起笔
+
+- 第一个模块：`x = 20`、`y = 805`（= 825 − 20），向右下扩展
+- 后续模块：按**向下（或向右）**依次排，模块之间留 **≥ 40 单位**空白
+- 全部排完自查一遍：模块框有没有越界、有没有压到右下角标题栏、模块之间有没有重叠
+
+
 ## 第 0 步：门禁 —— 先有合格的参考卡片
 
 **没有卡片，不开画。** 每块功能电路（电源、主控、接口保护…）都应当有 `jlc-ref` 产的参考卡片，且能过体检。
@@ -107,9 +182,9 @@ pwsh -NoProfile -File <本 skill 目录>/scripts/check-card.ps1 -Path <卡片.md
 - 不用的引脚显式标 NC（不是"放着不管"）——评审和网表都要能区分"故意不接"与"漏接"。
 - DNP 件在 BOM 里标注，不要靠"位号不贴"口头约定。
 
-## 落图（8 步，代码按实测订正）
+## 落图（9 步：先框后件）
 
-> 下面每段都对着客户端 4.1.126 的 `doc api` 核过。**第 1 步的 `waitForDocumentReady`、第 6 步 `toAsync()` 自己的 `done()` 不能省**——省了要么静默失败，要么直接抛 `ReferenceError`。
+> 下面每段都对着客户端 4.1.126 的 `doc api` 核过。**第 1 步的 `waitForDocumentReady`、第 7 步 `toAsync()` 自己的 `done()` 不能省**——省了要么静默失败，要么直接抛 `ReferenceError`。
 
 ```js
 // 0. 前置：工程与目标原理图
@@ -123,36 +198,44 @@ await eda.dmt_Project.waitForReady();                            // 工程树异
 const tabId = await eda.dmt_EditorControl.openDocument(pageUuid);
 await eda.dmt_EditorControl.waitForDocumentReady(tabId);
 
-// 2. 放件（dev 来自 lib_Device.search；create 返回**对象**，里面有 primitiveId）
+// 2. 画模块框 + 名称（风格第 3 条；第一个模块在 x=20, y=805）
+//    面板的 0.2 圆角 → 20；0.3 字号 → 30
+const rect = await eda.sch_PrimitiveRectangle.create(20, 805, 380, 260, 20, 0, null, 'none', 2, 3, null, null);
+await eda.sch_PrimitiveText.create(35, 790, '5V 转 3V3', 0, null, null, 30, false, false, false, 1);
+
+// 3. 放件（dev 来自 lib_Device.search；create 返回**对象**，里面有 primitiveId）
 const hits = await eda.lib_Device.search('0603WAF6802T5E');
 const dev = { libraryUuid: hits[0].libraryUuid, uuid: hits[0].uuid };
 const comp = await eda.sch_PrimitiveComponent.create(dev, x, y, undefined, 0, false, true, true);
 const cId = comp.primitiveId;          // ← 不是字符串返回值！后面所有 API 都用它
 
-// 3. 读引脚 —— 后面所有坐标都来自这里，绝不假设符号尺寸
+// 4. 读引脚 —— 后面所有坐标都来自这里，绝不假设符号尺寸
 const pins = await eda.sch_PrimitiveComponent.getAllPinsByPrimitiveId(cId);
 // 每项形如 { x, y, pinNumber, pinName, rotation, pinLength, pinType, noConnected, ... }
 // 需要 side/bodyBBox 时用（注意还要 projectId）：
 // await eda.sch_SourcePin.getGeometry({ projectId, primitiveId: cId })
 
-// 4. 写线（中间节点不传 net）
+// 5. 写线（中间节点不传 net）
 await eda.sch_PrimitiveWire.create([x1, y1, x2, y2]);
 
-// 5. 网络标签 / 电源地符号
+// 6. 网络标签 / 电源地符号（GND 用数字地；模拟地写 AGND）
 await eda.sch_PrimitiveAttribute.createNetLabel(x, y, 'VCC_3V3');
-await eda.sch_PrimitiveComponent.createNetFlag('AnalogGround', 'GND', x, y, 0);
+await eda.sch_PrimitiveComponent.createNetFlag('Ground', 'GND', x, y, 0);          // 数字地
+await eda.sch_PrimitiveComponent.createNetFlag('AnalogGround', 'AGND', x, y, 0);   // 模拟地
 await eda.sch_PrimitiveComponent.createNetFlag('Power', 'VCC_3V3', x, y, 0);
 
-// 6. 位号（get([id]) 返回数组；toAsync 之后 await 它自己的 done()）
+// 7. 位号（get([id]) 返回数组；toAsync 之后 await 它自己的 done()）
 const prim = (await eda.sch_PrimitiveComponent.get([cId]))[0];
 const a = prim.toAsync();
 a.setState_Designator('R101');
 await a.done();
 
-// 7. 标题栏（showTitle / showValue 必填布尔，缺一抛 INVALID_PARAM）
+// 8. 标题栏（showTitle / showValue 必填布尔，缺一抛 INVALID_PARAM）
 await eda.dmt_Schematic.modifySchematicPageTitleBlock(true, {
   Version: { showTitle: false, showValue: true, value: 'V1.0' },
 });
+
+// 9. 验收（见下面「验收」一节：网表 + 目视 + 出界自查）
 ```
 
 ### 电源/地符号的朝向（`createNetFlag` 的 rotation）
@@ -218,6 +301,14 @@ await eda.sys_FileSystem.saveFileToFileSystem('D:/out/page.png', png, undefined,
 - 多图页时返回的是 **zip**（固定名 `schematic.zip`），保存时自己改名，别和 SVG 导出互相覆盖。
 - **不要用 `sys_FileSystem.saveFile`**：它会弹保存对话框，CLI 下没人点——本 skill 禁用模态框接口。
 - `saveFileToFileSystem` 需要外部交互权限；无头窗口调 `invoke` 时加 `--ext-uuid eda`。写不出去就如实说"没做目检"，不要假装看过。
+
+**D. 风格自查**（对照「绘图风格 5 条」逐条过）
+
+- [ ] 每个电路模块都有矩形框，名称在框内左上角
+- [ ] 框：圆角 **20**、线宽 **2**、**点划线**、无填充；名称字号 **30**
+- [ ] 所有元件/走线/框都在可用区内（`x ∈ [20,1150]`，`y ∈ [20,805]`），没压图框与右下标题栏
+- [ ] 数字地用 `Ground`/`GND`，模拟地用 `AnalogGround`/**`AGND`**（没有把模拟地写成 `GND`）
+- [ ] 同页多模块时，第一个从 `x=20, y=805` 起笔，模块间距 ≥ 40
 
 ## 坑
 
