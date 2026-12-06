@@ -6,8 +6,28 @@
 
 | 来源 | 怎么取 | 擅长 | 坑 |
 |---|---|---|---|
-| 立创复用模块库（CBB） | `scripts/find-ref.js` → `lib_Cbb.search` | **芯片级参考电路**：功能描述 + 关键参数 + 接口网名 + 供电 + 封装 + 应用要点，一次全给 | 覆盖面取决于立创整理进度；只到芯片级，不含整板方案 |
+| 立创复用模块库（CBB） | `scripts/find-ref.js` → `lib_Cbb.search` | **芯片级参考电路**：功能描述 + 关键参数 + 接口网名 + 供电 + 封装 + 应用要点，一次全给 | **覆盖窄**；只到芯片级，不含整板方案 |
 | 综合库器件 | 同上 → `lib_Device.search` / `getByLcscIds` | 符号、封装、3D、LCSC 号齐全，可直接交给 `jlc-lib` | 器件页不保证带 datasheet 链接 |
+
+**实测覆盖（2026-12-06，客户端 4.1.126）**
+
+| 关键字 | 命中 |
+|---|---|
+| 降压 / MOS | ✅ |
+| LDO / 晶振 / RS485 / 电平转换 | ❌ |
+
+→ 命中率不高，**落空就进 web**，别为找库内模块反复换词。
+
+**落图与截图链路（实测）**
+
+```powershell
+# 一次性工程当预览台
+lceda-pro invoke --session <id> --code-file <jlc-init>/scripts/create-project.js --args '{"name":"REF预览"}'
+# 放电路 + 出图
+lceda-pro invoke --session <id> --code-file scripts/preview-cbb.js --args '{"keyword":"降压","out":"<abs>/ref.png"}'
+```
+
+内部走：`lib_Cbb.get` → `boards[0].schematic`（当图页引用）→ `placeCbbSchematicPage` → `zoomToAllPrimitives` → `getCurrentRenderedAreaImage` → `saveFileToFileSystem`。
 
 实测样例（搜"降压"）：
 
@@ -18,7 +38,7 @@ C2889165-TMI3113B   → 1.0MHz 同步降压 DC-DC，输出 3A，输入 2.7-5.5V�
 C841384-LMR33630ADDAR → 3.8-36V 输入、3A 同步降压，HSOIC-8，PG 开漏需上拉
 ```
 
-这类描述已经可以作为参考卡片的"连接表 + 参数"来源；但**仍需 datasheet 复核**（尤其是引脚编号与时序）。
+这类描述可以作为卡片的"连接表 + 参数"来源；但**引脚编号与时序仍需 datasheet 复核**。
 
 ## T1 · 原厂一手（最高可信，可作依据）
 
