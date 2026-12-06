@@ -79,7 +79,8 @@ description: >-
 
 所有图页优先用图纸元件 **`Sheet-Symbol_A4`**（A4 = `1170 × 825`，单位 10 mil；边框分区 6×4；标题栏在右下）。
 
-- 新建页面后**必须校验**：`getSchematicPageInfo(page).titleBlockData.Symbol.value === 'Sheet-Symbol_A4'`；`Page Size === 'A4'`。
+- 新建页面后**必须校验**：`titleBlockData.Symbol.value === 'Sheet-Symbol_A4'`、`Page Size === 'A4'`、`Border === '1'`（边框）、`showTitleBlock === true`（明细表）。
+- **边框与明细表默认就是启用的，不许关**；写明细项时 `modifySchematicPageTitleBlock` 的第一个参数**必须传 `true`**，传 `false` 会把标题栏关掉。
 - **不对就删页重建**，不要硬改——`Symbol` 不是可写明细项（写未知 key 抛 `INVALID_PARAM`）。
 - 标题栏只填可写项：`Version` / `Company` / `Drawed` / `Reviewed` / `Part Number` / `Size`（**写 `Size`，读 `Page Size`**）。
 - `@Project Name`、`@Schematic Name`、`@Page Name`、`@Page No`、`@*.Date` 是派生只读——想改标题栏上的名字，去改**原理图名或工程名**。

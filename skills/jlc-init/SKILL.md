@@ -222,7 +222,7 @@ return {
 - [ ] `createProject` 返回了非空 UUID
 - [ ] 回读的 `boardName` / `schName` / `pcbName` 与 `NAME` / `NAME-SCH` / `NAME-PCB` **不区分大小写相等**
 - [ ] 最终 `getAllBoardsInfo()` 数量 = **1**（走了兜底也只剩 1 块，空壳板已消失）
-- [ ] 图页的 `titleBlockData.Symbol.value` = **`Sheet-Symbol_A4`**，`Page Size` = `A4`（标准 A4 图框，见 `jlc-hw/references/schematic-sheet.md`；不是就删页重建，别硬改）
+- [ ] 图页的 `titleBlockData.Symbol.value` = **`Sheet-Symbol_A4`**，`Page Size` = `A4`，`Border` = `'1'`（边框启用），`showTitleBlock` = `true`（明细表显示）。见 `jlc-hw/references/schematic-sheet.md`；图纸不对就删页重建，别硬改。**边框与明细表都默认启用，不要关。**
 - [ ] 报告里如实说明 `fallbackUsed` 是否为 `true`
 
 前四条任一不成立 → 重试一次；仍失败则如实报告"哪一步返回了什么、回读到什么"，**不要声称已创建成功**。
