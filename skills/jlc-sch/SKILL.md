@@ -248,6 +248,37 @@ await eda.sch_PrimitiveComponent.createNetFlag('Power', 'VBUS', x, y, 270);  // 
 - **不要为共用而拉长线**：跨行、跨模块的共用会把走线拉乱，宁可多放一个符号。
 - 串接只连**同一个网络**的引脚；串到别的网络就是短路。
 
+### 放件前先探空间（别放完再挪）
+
+`check-layout.js` 是**事后**检查。放之前就该问一句"这块地方空不空"——否则放完发现压到导线，只能删了重放。
+
+```powershell
+lceda-pro invoke --session <id> --code-file <本 skill 目录>/scripts/check-space.js `
+  --args '{"pageName":"P1","x":310,"y":700,"w":60,"h":60}' --timeout 90000
+```
+
+| 参数 | 含义 |
+|---|---|
+| `x,y` | 拟占区域的**左上角**（`y` 是上边，向下扩展） |
+| `w,h` | 区域宽高 |
+| `pad` | 器件 bbox 的膨胀量，默认 8（见下方"为什么需要 pad"） |
+
+返回：
+
+| 字段 | 含义 |
+|---|---|
+| `free` | `true` = 该区域可用 |
+| `hits[]` | 冲突对象：`part`/`netflag`（带 bbox）或 `wire`（带线段坐标） |
+| `suggest` | 冲突时向右/向右下按 `pitch`（默认 10）探测到的第一个空位 |
+
+判定口径：
+
+- **器件与符号**：用引脚范围当 bbox；**导线**拆成线段，与矩形相交（含穿过）即冲突。
+- **模块矩形框不算冲突**——本来就是往框里放。
+- **为什么需要 pad**：竖放的两脚件两个引脚共线，bbox 宽度为 0，直接判重叠会**漏掉**（实测第一版就这样）。统一向外膨胀 8 个单位补偿；对大器件略保守，宁可多让一点。
+
+放完再跑一次 `check-layout.js` 复核，两道都过才算干净。
+
 ### 画完怎么核对间距（没有标准值，只有检查）
 
 **不要套"间距 ≥ N"这种常数**。间距由"放得下、不压字"决定，所以必须**画完核对**，两步都要做：
@@ -401,7 +432,8 @@ await eda.dmt_EditorControl.waitForDocumentReady(tabId);  // 必须等，否则�
 const rect = await eda.sch_PrimitiveRectangle.create(20, 805, 380, 260, 20, 0, null, 'none', 2, 3, null, null);
 await eda.sch_PrimitiveText.create(35, 790, '5V 转 3V3', 0, null, null, 30, false, false, false, 1);
 
-// 3. 放件（dev 来自 lib_Device.search；create 返回**对象**，里面有 primitiveId）
+// 3. 放件（先 check-space 探空间，再 create；create 返回**对象**，里面有 primitiveId）
+//    放之前：check-space.js 传 {x,y,w,h}，free 为 true 才放
 const hits = await eda.lib_Device.search('0603WAF6802T5E');
 const dev = { libraryUuid: hits[0].libraryUuid, uuid: hits[0].uuid };
 const comp = await eda.sch_PrimitiveComponent.create(dev, x, y, undefined, 0, false, true, true);
@@ -513,6 +545,7 @@ await eda.sys_FileSystem.saveFileToFileSystem('D:/out/page.png', png, undefined,
 - [ ] 地一律 `Ground`/`GND`（模拟地才用 `AnalogGround`/`AGND`）
 - [ ] 旁路按 10µF + 100nF 成对并联，垂直摆放，上接电源轨、下接地轨
 - [ ] **每个未用引脚都打了非连接标识**（回读 `noConnected === true`），没有留空的脚
+- [ ] **放件前**对每个拟放区域跑过 `check-space.js`，`free` 为 true 才放
 - [ ] 跑过 `check-layout.js`：`overlaps` 为空、`outOfSheet` 为空（间距无固定值，只判不重合）
 - [ ] 导过 PNG 并**目视**：位号/参数/网络名不互相压字，元件不贴死，符号不压线
 - [ ] **每个电源/地符号都朝外、且不在元件与走线围成的闭合环内**（可以位于矩形框内）
