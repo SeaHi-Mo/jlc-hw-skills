@@ -33,10 +33,10 @@ description: >-
 
 先想清楚"要画什么"，再调 API。**先画后想**的返工成本是重画整页。
 
-## 工作流：四步，顺序不能乱
+## 工作流：四步
 
 ```
-① 创建图页
+① 确定图页（先看有没有对应功能的页，没有才新建）
       ↓
 ② 绘制电路边框和名称        ← 本页所有模块一次画完，先排版
       ↓
@@ -47,10 +47,16 @@ description: >-
 
 | 步 | 做什么 | 产出 | 需要卡片？ |
 |---|---|---|---|
-| ① 创建图页 | `createSchematicPage` → `modifySchematicPageName` → `openDocument` → `waitForDocumentReady` | 一个空图页 | ❌ |
+| ① **确定图页** | 先列现有图页，看有没有**功能对应**的（电源页 / 接口页 / 主控页…）：有就**复用**，落到那一页继续画；确实没有才 `createSchematicPage` → 改名 → `openDocument` → `waitForDocumentReady` 新建 | 一个承载本功能的图页 | ❌ |
 | ② 边框 + 名称 | 按本页模块清单，逐个画非电气矩形 + 标题，**先把版面排好**（上边对齐、间距 15） | 空的模块框 | ❌ **不需要** |
 | ③ 找方案 | `jlc-ref` 扫库内模块 / 查规格书 / 写参考卡片；器件交给 `jlc-lib` 校验 | 参考卡片（过门禁） | —— |
 | ④ 落图 | 放件 → 读引脚 → 写线 → 标签/电源地 → 位号 → NC | 完整电路 | ✔ 必须有卡 |
+
+**图页按功能划分，不按"画一次开一页"**：
+
+- 同一功能（比如所有电源相关电路）尽量在同一页；已有 `5V 转 3V3` 的电源页，再画 `3V3 转 1V8` 就接着放进去，不新开页。
+- 只有功能不同、或一页放不下（超出 A4 可用区）时才新建，页名体现功能（`P2-电源`、`P3-接口`）。
+- 新建前先 `getAllSchematicPagesInfo()` 看一遍现有页名，别凭印象判断"没有"。
 
 **为什么框要先画**：框决定版面，电路往里填。反过来做（先画电路再补框）会反复挪元件、破坏对齐。
 
@@ -350,7 +356,7 @@ pwsh -NoProfile -File <本 skill 目录>/scripts/check-card.ps1 -Path <卡片.md
 
 ## 落图（9 步：先框后件）
 
-> 对应工作流：第 1–2 步属 ①建页 + ②框，随时可做；第 3 步起属 ④落图，必须先过门禁（③）。
+> 对应工作流：第 1 步（定页/建页）与第 2 步（框 + 标题）属 ①②，随时可做；第 3 步起（放件）属 ④，必须先过门禁（③）。
 > 第 3 步起（放件）必须有通过门禁的卡片。
 >
 > 下面每段都对着客户端 4.1.126 的 `doc api` 核过。**第 1 步的 `waitForDocumentReady`、第 7 步 `toAsync()` 自己的 `done()` 不能省**——省了要么静默失败，要么直接抛 `ReferenceError`。
@@ -360,12 +366,18 @@ pwsh -NoProfile -File <本 skill 目录>/scripts/check-card.ps1 -Path <卡片.md
 const proj = await eda.dmt_Project.getCurrentProjectInfo();     // null = 没工程，别往下走
 const schUuid = (await eda.dmt_Schematic.getAllSchematicsInfo())[0].uuid;
 
-// 1. 建页 → 改名 → 打开（打开后必须等文档就绪，否则后续 create 会静默失败/挂起）
-const pageUuid = await eda.dmt_Schematic.createSchematicPage(schUuid);
-await eda.dmt_Schematic.modifySchematicPageName(pageUuid, 'P2-电源');
-await eda.dmt_Project.waitForReady();                            // 工程树异步刷新
+// 1. 确定图页：先找有没有功能对应的页；没有才新建
+//    （已有电源页就别再开一页，接着往里画）
+const existing = (await eda.dmt_Schematic.getAllSchematicPagesInfo())
+  .filter((p) => p.parentSchematicUuid === schUuid);
+let pageUuid = (existing.find((p) => String(p.name).includes('电源')) || {}).uuid;
+if (!pageUuid) {
+  pageUuid = await eda.dmt_Schematic.createSchematicPage(schUuid);
+  await eda.dmt_Schematic.modifySchematicPageName(pageUuid, 'P2-电源');
+  await eda.dmt_Project.waitForReady();                   // 工程树异步刷新
+}
 const tabId = await eda.dmt_EditorControl.openDocument(pageUuid);
-await eda.dmt_EditorControl.waitForDocumentReady(tabId);
+await eda.dmt_EditorControl.waitForDocumentReady(tabId);  // 必须等，否则后续 create 静默失败/挂起
 
 // 2. 画模块框 + 名称（风格第 3 条；第一个模块在 x=20, y=805）
 //    面板的 0.2 圆角 → 20；0.3 字号 → 30
