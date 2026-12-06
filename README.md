@@ -2,7 +2,15 @@
 
 把「想法 → 原理图 → PCB → 可制造 → 上电可用」整条链，固化成一组给 AI agent 用的 skill。
 
-配套 [EasyEDA Pro](https://pro.easyeda.com/)（中文名：嘉立创EDA专业版，英文名 **EasyEDA**，同一个产品）。
+配套 [嘉立创EDA](https://lceda.cn/)（EasyEDA Pro；中文名「嘉立创EDA专业版」，英文名 **EasyEDA**，同一个产品）。
+
+## 运行环境
+
+| 项 | 值 |
+|---|---|
+| 客户端入口 | <https://lceda.cn/>（嘉立创EDA专业版） |
+| 执行通道 | `easyeda-api` 的 bridge，默认 `http://localhost:49620` |
+| 坐标单位 | 原理图 `0.01 inch`（10 mil）／ PCB `1 mil` |
 
 ## 安装
 
@@ -28,7 +36,7 @@ ln -s "$PWD/jlc-hw-skills/skills/"* ~/.dsh/skills/     # 或者复制
 
 | skill | 作用 | 必要性 |
 |---|---|---|
-| [`easyeda-api`](https://github.com/) | EasyEDA Pro API / 文件格式 / bridge 执行环境 | **必需**（本套件不重复 API 事实） |
+| `easyeda-api` | 嘉立创EDA API / 文件格式 / bridge 执行环境 | **必需**（本套件不重复 API 事实） |
 | `easyeda-schematic-drawing` | 原理图落图的已验证 API 与摆放规则 | 画图时需要 |
 
 ## 结构
