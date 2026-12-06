@@ -26,7 +26,31 @@ description: >-
 
 ## 阶段 A：库内检索（CLI）
 
-### A1. 查（只读）
+### A1. 扫（**不知道模块名**时，按功能扫）
+
+这是最常见的情形：你只知道"要 12V 降到 5V、2A"，不知道库里有哪个模块能用。
+
+```powershell
+lceda-pro invoke --session <id> --code-file <本 skill 目录>/scripts/scan-cbb.js `
+  --args '{"need":"12V 输入降到 5V，2A 输出"}' --timeout 120000
+```
+
+- `need` 用自然语言写，电压/电流/功能词随便写（支持 `12V→5V`、`降到`、`500mA`、英文 `buck` 等）
+- 返回 `parsed`（解析出的 vin / vout / iout / 功能）+ `hits`（按匹配度排序，每条带 `reasons`）
+- 其它参数：`keywords` 直接指定搜索词数组、`perKeyword` 每词取多少条、`browse:true` 全库扫
+
+实测（`need = "12V 输入降到 5V，2A 输出"`）：
+
+| 模块 | 分数 | 理由 |
+|---|---|---|
+| `LMR33630ADDAR` | 11 | 输入 12V 在 3.8–36V；**默认输出正好 5V**（无需改分压） |
+| `MP1476GTF-Z` | 11 | 输入 12V 在 4.2–18V；默认输出正好 5V |
+| `EA8212T6R` | 9 | 输入 12V 在 4.5–18V；未确认能输出 5V |
+| `TMI3113B` | 1 | 输入 12V **超范围**（2.7–5.5V），扣分 |
+
+打分是启发式（输入范围 / 输出能力 / 额定电流 / 功能词），**`reasons` 要自己读**，别只看分数。
+
+### A1b. 精确查（**已知型号 / 关键字 / LCSC**）
 
 ```powershell
 lceda-pro invoke --session <id> --code-file <本 skill 目录>/scripts/find-ref.js `
@@ -51,6 +75,7 @@ lceda-pro invoke --session <id> --code-file <本 skill 目录>/scripts/find-ref.
 封装｜SOT23-5
 应用要点｜Vout=0.6×(1+R1/R2)；轻载 PFM；短路时 FB<300mV 触发降频限流
 ```
+
 
 ### A2. 读成数据（**agent 用这个**，不是看图）
 
@@ -105,14 +130,11 @@ lceda-pro invoke --session <id> --code-file <本 skill 目录>/scripts/preview-c
 
 ### A4. 库内覆盖是**窄**的（实测）
 
-| 关键字 | 库内命中 |
+| 需求 | 库内命中 |
 |---|---|
-| 降压 | ✅ |
-| MOS | ✅ |
-| LDO | ❌ |
-| 晶振 | ❌ |
-| RS485 | ❌ |
-| 电平转换 | ❌ |
+| 降压 / MOS | ✅ |
+| LDO / 晶振 / RS485 / 电平转换 | ❌ |
+| 升压（5V→12V 1A）/ 锂电池充电 1A | ❌（按功能扫无候选） |
 
 **结论：命中是意外之喜，落空是常态。** 库内没有就直接进阶段 B，不要为找库内模块反复换词。
 
