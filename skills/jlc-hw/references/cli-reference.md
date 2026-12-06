@@ -1,0 +1,104 @@
+# CLI 参考（`lceda-pro` / `easyeda-pro`）
+
+本文件是**索引与约束摘录**，不是全文。全文以官方 AI 版文档为准，**命令/字段以本机 `--help` 与 `doc` 为准**（官方文档自己也会过期）。
+
+## 来源
+
+| 来源 | 位置 | 可信度 |
+|---|---|---|
+| 官方文档（AI 版，推荐） | <https://prodocs.easyeda.com/storage/texts/api/guide/cli-for-ai.md> | 高，但**可能滞后于本机版本** |
+| 官方用户指南 | <https://prodocs.easyeda.com/> | 人读版 |
+| 本机 `--help` | `lceda-pro --help` / `<子命令> --help` | **最高**（跟着装好的版本走） |
+| 本机 `doc` | `lceda-pro doc api` / `doc external` / `doc format` | **最高**（API 与格式定义） |
+
+冲突时**一律以本机输出为准**。
+
+## 命令总表（实测 `--help` 汇总）
+
+| 目的 | 命令 |
+|---|---|
+| 总览 | `lceda-pro --help` |
+| 模糊搜命令 | `lceda-pro --search <keyword>` |
+| 单条帮助 | `lceda-pro <command> --help` |
+| 探端点 | `lceda-pro doctor` |
+| 开窗口 | `lceda-pro open [--path <工程>] [--headless <bool>]` |
+| 列会话 | `lceda-pro session list` |
+| 关会话 | `lceda-pro session close --session <id> --destroy` |
+| 强杀会话 | `lceda-pro session abort --session <id>` |
+| 列扩展 | `lceda-pro functions --session <id>` |
+| 运行模式 | `lceda-pro mode query` / `mode switch --target offline\|half_offline` |
+| 列类 | `lceda-pro doc api` |
+| 搜类/方法 | `lceda-pro doc api --search <keyword>` |
+| 列方法 | `lceda-pro doc api --class-name <class>` |
+| 读方法 | `lceda-pro doc api --class-name <class> --method-name <method>` |
+| 看枚举 | `lceda-pro doc api --class-name <EEnum>` |
+| 扩展注入 API | `lceda-pro doc external --session <id> [--class-name <group>]` |
+| 查格式 | `lceda-pro doc format [--class-name <type>] [--search <kw>]` |
+| 校验手写文件 | `lceda-pro format validate --file <path> [--lenient] [--no-schema] [--max-problems <n>]` |
+| 执行 JS | `lceda-pro invoke --session <id> --code "…" \| --code-file <path> [--args '<json>'] [--timeout <ms>]` |
+| 当 MCP 服务器 | `lceda-pro --mcp stdio` / `--mcp http --port 3030 --host 127.0.0.1 --token <t> --cors <origin>` |
+
+## 响应信封
+
+成功：`{"ok":true,"value":…,"logs":[],"durationMs":n}`
+失败：`{"ok":false,"error":{"code":"…","message":"…"}}`
+
+**两个例外**（只看 `ok` 会误判）：
+
+- `invoke`：`ok:true` 只代表**代码跑完了**，业务结果看 `value`。
+- `format validate`：顶层 `ok:true` 时 `value.ok` 仍可能是 `false`（发现校验错误），要看 `value.summary` / `value.problems`。
+
+## `invoke` 契约
+
+- 代码是**异步函数体**：直接 `await`，用 `return` 返回，返回值序列化为 JSON。
+- 参数通过 `--args '{"a":1}'` 传入，代码里读 `__CLI__.args`；**只接受对象**（数组/标量被拒）。
+- `--code` 受操作系统命令行长度限制（Windows 约 32 KB），超了会在启动前失败：`ENAMETOOLONG`，**没有 JSON 信封**。长代码必须用 `--code-file <path>`（`-` 表示 stdin）。
+- `--timeout` 单位 ms，范围 `1–86400000`，默认 `60000`。超时后 CLI 只是**不再等**，代码仍在跑、迟到结果被丢弃。
+- 权限：当前 CLI **默认已开全部权限**，不需要额外 flag 就能读写本地文件。
+
+## 四道等待屏障（别混用）
+
+| API | 等什么 | 什么时候用 |
+|---|---|---|
+| `DMT_Project.waitForReady()` | 工程树填充完成 | `createProject()` / `openProject()` 之后、回读树之前 |
+| `DMT_EditorControl.waitForDocumentReady(tabId)` | 文档/标签页打开完成 | `openDocument()` 之后、操作该标签页之前 |
+| `SCH_SourceDocument.waitForPersistReady({projectId,…})` | Source 数据**落盘** | Source 写入后、要读磁盘 `.esch2`/`.epcb2` 之前 |
+| `SCH_Document.waitForAllDocsConsistent()` | **画布拓扑重建** | DRC / 网表 / 渲染截图之前 |
+
+落盘与画布是两条独立链路，用错屏障会拿到旧数据；也不要用固定 sleep 代替屏障。
+
+## 硬约束（官方 + 实测）
+
+1. **PowerShell 抓不到 stdout**：`$x = & lceda-pro …` 与 `… > out.txt` 都是空。必须 `| Out-String`，或 `Start-Process -Wait -RedirectStandardOutput`。（官方文档 §13 亦如此写）
+2. **只在工程目录内写文件**：`SYS_FileSystem` 受路径白名单约束，先 `getProjectsPaths()` 确认目标在其下。
+3. **不要自己算引脚坐标**：用 `SCH_SourcePin.getGeometry()` / `getAllPinsByPrimitiveId()` 读回。
+4. **批量分批**：一次 20–25 个元件，给超时留余量。
+5. **会话卫生**：脚本里 `open` 出来的会话必须 `session close --session <id> --destroy`，否则窗口堆积；**用户自己开的会话不许关**（关掉会丢未保存编辑）。
+6. **路径用正斜杠**（`C:/Users/...`），反斜杠在 shell/JSON 里易被吞。
+7. **`doc format` 必须带参**：不带 `--class-name` 会 dump 整个格式命名空间（几百个类型），一次输出就打爆上下文。
+8. **`doc api surface` 这种形态不存在**：`doc api` 只接受 `--search` / `--class-name` / `--method-name`，且 `--search` 与后两者互斥。
+
+## 坐标系与单位
+
+| 域 | 约定 |
+|---|---|
+| 原理图 | 单位 10 mil；原点在图纸**左下角**、Y 向上；A4 = 1170 × 825 |
+| PCB | 单位 mil；`layerId` `1` = 顶层，`11` = 板框层 |
+| 角度 | API 逆时针为正；原理图文件里 `COMPONENT.rotation = (360 − API 角度) % 360`，PCB 侧 `angle` 与 API 一致 |
+
+## 构建设计的两种路线
+
+| | 走扩展 API（`invoke`） | 直接写 `.eprj3` 文件 |
+|---|---|---|
+| 学习曲线 | 低 | 中（要先读格式） |
+| 适合 | 交互式操作、校验、导出、自动化测试 | 批量生成、代码评审、Git 管理、AI 直接产出工程 |
+| 库文档 | 编辑器内自带、可直接搜 | 必须从导出里收集 |
+
+官方推荐混合：**API 建骨架 → 取库文档 → 脚本生成业务记录 → 写盘 → 等重载 → 验证**。
+
+## 已知的版本差异
+
+- 旧的 CLI 文档说 `--timeout` 上限 `1800000` ms；当前是 **`86400000`**。
+- 旧文档建议 `--ext-uuid eda` 提权；当前 **默认就有权限**。
+- `createProject` 的 API remarks 说"不初始化任何文档"，但官方 CLI 示例显示 create+open 后已有 `Board1/Schematic1/Pcb1`（离线 `.eprj3` 场景）。**实测在线模式下确实为空**。
+  → 结论：**创建后先枚举**（`getAllBoardsInfo()` / `getAllSchematicsInfo()`），有就改名、没有再创建，不要假设。

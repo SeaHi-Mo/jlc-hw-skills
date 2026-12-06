@@ -25,6 +25,9 @@ description: >-
 
   探测脚本：`scripts/detect-eda-cli.ps1 -Text`（本套件自带，只读）。
 
+  命令总表、响应信封、四道等待屏障、坐标系约定：`references/cli-reference.md`。
+  API 与格式事实：本机 `lceda-pro doc api` / `doc format`（并附官方文档地址）。
+
 - **单位**：原理图 `0.01 inch`（10 mil）；PCB `1 mil`。两套单位混用是"图放歪了"的头号原因。
 - **PowerShell 陷阱**：`lceda-pro` 的 stdout 用 `$x = & …` 或 `> file` **抓不到**，必须 `| Out-String`。见 references。
 
