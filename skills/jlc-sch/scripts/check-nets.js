@@ -83,13 +83,43 @@ try {
     return {
       net: po.name || po.net || null,
       sym: po.component && po.component.name,
-      x: px, y: py,
+      x: px, y: py, rot: po.rotation,
       nearestPin: best ? { d: best.d, pin: best.pin, x: best.x, y: best.y } : null,
       aligned, near,
       ok: aligned && near,
     };
   });
   const misplaced = portPlacement.filter((p) => !p.ok);
+
+  // 同一器件、同一侧的端口要**成列/成行对齐**且**朝向一致**（实测 J201：两个端口同 x、同 rot、距离 0）
+  phase = 'portGroups';
+  const byGroup = {};
+  for (const pp of portPlacement) {
+    if (!pp.nearestPin) continue;
+    const dx = pp.x - pp.nearestPin.x, dy = pp.y - pp.nearestPin.y;
+    const side = Math.abs(dx) < 0.01 ? (dy > 0 ? '上' : '下')
+      : (Math.abs(dy) < 0.01 ? (dx > 0 ? '右' : '左') : '斜');
+    const k = pp.nearestPin.d + '|' + side;
+    (byGroup[k] = byGroup[k] || []).push({ ...pp, side, dx, dy });
+  }
+  const portGroups = [];
+  const misaligned = [];
+  for (const [k, list] of Object.entries(byGroup)) {
+    if (list.length < 2) continue;
+    const horizontal = (list[0].side === '上' || list[0].side === '下');   // 上下侧 → 应同 x
+    const coords = list.map((x) => (horizontal ? x.x : x.y));
+    const rots = list.map((x) => x.rot);
+    const sameCoord = coords.every((c) => Math.abs(c - coords[0]) < 0.01);
+    const sameRot = rots.every((r) => r === rots[0]);
+    const g = {
+      group: k, count: list.length, alignAxis: horizontal ? 'x' : 'y',
+      coords, rots, sameCoord, sameRot,
+      nets: list.map((x) => x.net),
+      ok: sameCoord && sameRot,
+    };
+    portGroups.push(g);
+    if (!g.ok) misaligned.push(g);
+  }
 
   // 标签：key === 'Name' 且父图元不是器件/符号/端口
   const labels = attrs
@@ -161,17 +191,21 @@ try {
     noDirection,
     portPlacement,
     misplaced,
+    portGroups,
+    misaligned,
     summary: {
       invisible: invisible.length,
       noDirection: noDirection.length,
       ported: nets.filter((n) => n.carrier === 'port').length,
       misplaced: misplaced.length,
-      verdict: (invisible.length === 0 && noDirection.length === 0 && misplaced.length === 0)
+      misaligned: misaligned.length,
+      verdict: (invisible.length === 0 && noDirection.length === 0 && misplaced.length === 0 && misaligned.length === 0)
         ? '所有命名网络都有可见且有方向的符号；端口都已对齐并贴近器件'
         : [
           invisible.length ? '缺可见符号 ' + invisible.length + ' 个' : null,
           noDirection.length ? '缺方向 ' + noDirection.length + ' 个' : null,
           misplaced.length ? '端口未对齐/太远 ' + misplaced.length + ' 个' : null,
+          misaligned.length ? '同器件同侧端口未成列/朝向不一 ' + misaligned.length + ' 组' : null,
         ].filter(Boolean).join('；'),
     },
   };
