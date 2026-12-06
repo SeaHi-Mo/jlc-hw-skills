@@ -123,15 +123,17 @@ await eda.dmt_Project.waitForReady();                            // 工程树异
 const tabId = await eda.dmt_EditorControl.openDocument(pageUuid);
 await eda.dmt_EditorControl.waitForDocumentReady(tabId);
 
-// 2. 放件（dev 来自 lib_Device.search；create 返回 primitiveId）
+// 2. 放件（dev 来自 lib_Device.search；create 返回**对象**，里面有 primitiveId）
 const hits = await eda.lib_Device.search('0603WAF6802T5E');
 const dev = { libraryUuid: hits[0].libraryUuid, uuid: hits[0].uuid };
-const cId = await eda.sch_PrimitiveComponent.create(dev, x, y, undefined, 0, false, true, true);
+const comp = await eda.sch_PrimitiveComponent.create(dev, x, y, undefined, 0, false, true, true);
+const cId = comp.primitiveId;          // ← 不是字符串返回值！后面所有 API 都用它
 
 // 3. 读引脚 —— 后面所有坐标都来自这里，绝不假设符号尺寸
 const pins = await eda.sch_PrimitiveComponent.getAllPinsByPrimitiveId(cId);
-// 需要更完整的几何（side/length/bodyBBox）时：
-// await eda.sch_SourcePin.getGeometry({ primitiveId: cId })
+// 每项形如 { x, y, pinNumber, pinName, rotation, pinLength, pinType, noConnected, ... }
+// 需要 side/bodyBBox 时用（注意还要 projectId）：
+// await eda.sch_SourcePin.getGeometry({ projectId, primitiveId: cId })
 
 // 4. 写线（中间节点不传 net）
 await eda.sch_PrimitiveWire.create([x1, y1, x2, y2]);
@@ -141,9 +143,9 @@ await eda.sch_PrimitiveAttribute.createNetLabel(x, y, 'VCC_3V3');
 await eda.sch_PrimitiveComponent.createNetFlag('AnalogGround', 'GND', x, y, 0);
 await eda.sch_PrimitiveComponent.createNetFlag('Power', 'VCC_3V3', x, y, 0);
 
-// 6. 位号（toAsync 之后要 await 它自己的 done()，不是裸 done()）
-const a = cId ? (await eda.sch_PrimitiveComponent.get([cId]))?.toAsync?.() : null;
-// 若 get 返回数组，取 [0]；随后：
+// 6. 位号（get([id]) 返回数组；toAsync 之后 await 它自己的 done()）
+const prim = (await eda.sch_PrimitiveComponent.get([cId]))[0];
+const a = prim.toAsync();
 a.setState_Designator('R101');
 await a.done();
 
