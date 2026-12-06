@@ -70,6 +70,7 @@ API and file-format facts come from the client's own `doc` command family (`lced
 |---|---|
 | [skills/jlc-hw/references/cli-reference.md](skills/jlc-hw/references/cli-reference.md) | CLI command table, response envelope, `invoke` contract, four wait barriers, coordinate systems and units, version drift |
 | [skills/jlc-hw/references/execution-channels.md](skills/jlc-hw/references/execution-channels.md) | How to choose between CLI / bridge / MCP |
+| [skills/jlc-hw/references/schematic-sheet.md](skills/jlc-hw/references/schematic-sheet.md) | `Sheet-Symbol_A4` sheet check, which title-block fields are writable vs derived, write pitfalls |
 | [skills/jlc-hw/scripts/detect-eda-cli.ps1](skills/jlc-hw/scripts/detect-eda-cli.ps1) | Read-only probe: edition, executable, version, endpoint connectivity |
 
 Upstream authority: the official AI-oriented CLI guide at <https://prodocs.easyeda.com/storage/texts/api/guide/cli-for-ai.md>.

@@ -75,6 +75,18 @@ description: >-
 - 位号默认是 `R?`/`C?`，必须 `setState_Designator` 显式设置，否则十个元件十个 `R?`。
 - 电源/地符号 rotation：`0` 朝下 / `90` 朝左 / `180` 朝上，放反会压到相邻引脚上。
 
+## 图纸与标题栏：一律 `Sheet-Symbol_A4`
+
+所有图页优先用图纸元件 **`Sheet-Symbol_A4`**（A4 = `1170 × 825`，单位 10 mil；边框分区 6×4；标题栏在右下）。
+
+- 新建页面后**必须校验**：`getSchematicPageInfo(page).titleBlockData.Symbol.value === 'Sheet-Symbol_A4'`；`Page Size === 'A4'`。
+- **不对就删页重建**，不要硬改——`Symbol` 不是可写明细项（写未知 key 抛 `INVALID_PARAM`）。
+- 标题栏只填可写项：`Version` / `Company` / `Drawed` / `Reviewed` / `Part Number` / `Size`（**写 `Size`，读 `Page Size`**）。
+- `@Project Name`、`@Schematic Name`、`@Page Name`、`@Page No`、`@*.Date` 是派生只读——想改标题栏上的名字，去改**原理图名或工程名**。
+- 每项写入必须带 `showTitle` / `showValue`（布尔），缺一抛 `INVALID_PARAM`。
+
+完整字段表与实测回读样例：`jlc-hw/references/schematic-sheet.md`。
+
 ## 验收（不通过不许进 PCB）
 
 **A. 网表**

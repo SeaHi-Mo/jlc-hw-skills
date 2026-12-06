@@ -69,6 +69,7 @@ API 与文件格式的事实源是本机客户端的 `doc` 命令族（`lceda-pr
 |---|---|
 | [skills/jlc-hw/references/cli-reference.md](skills/jlc-hw/references/cli-reference.md) | CLI 命令总表、响应信封、`invoke` 契约、四道等待屏障、坐标系与单位、版本差异 |
 | [skills/jlc-hw/references/execution-channels.md](skills/jlc-hw/references/execution-channels.md) | CLI / bridge / MCP 三条通道怎么选 |
+| [skills/jlc-hw/references/schematic-sheet.md](skills/jlc-hw/references/schematic-sheet.md) | 图纸元件 `Sheet-Symbol_A4` 校验、标题栏字段可写/只读、写入坑 |
 | [skills/jlc-hw/scripts/detect-eda-cli.ps1](skills/jlc-hw/scripts/detect-eda-cli.ps1) | 只读探测：发行版、可执行文件、版本、端点连通性 |
 
 外部权威文档：官方 AI 版 CLI 文档 <https://prodocs.easyeda.com/storage/texts/api/guide/cli-for-ai.md>。

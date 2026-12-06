@@ -1,0 +1,74 @@
+# 图纸与标题栏：一律用 `Sheet-Symbol_A4`
+
+## 规则
+
+**所有原理图图页优先使用图纸元件 `Sheet-Symbol_A4`。** 新建图页后必须校验，不是它就换掉——不要用其它尺寸/样式的图纸符号，除非用户明确要求。
+
+`Sheet-Symbol_A4` 就是图框本体：A4（`1170 × 825`，单位 10 mil）、边框分区 `6 × 4`、标题栏在右下角。
+
+## 校验（新建页面后立刻做）
+
+```javascript
+const page = await eda.dmt_Schematic.getSchematicPageInfo(pageUuid);
+const symbol = page?.titleBlockData?.Symbol?.value;   // 期望 'Sheet-Symbol_A4'
+const size = page?.titleBlockData?.['Page Size']?.value; // 期望 'A4'
+if (symbol !== 'Sheet-Symbol_A4') throw new Error('图纸元件不是 Sheet-Symbol_A4：' + symbol);
+```
+
+实测回读的结构（客户端 4.1.126，你工程里的 A4 图页）：
+
+```json
+{
+  "Symbol": { "value": "Sheet-Symbol_A4" },
+  "Page Size": { "value": "A4" },
+  "Width":  { "value": 1170 },
+  "Height": { "value": 825 },
+  "X Region Count": { "value": 6 },
+  "Y Region Count": { "value": 4 },
+  "Border": { "value": "1" },
+  "Title Block Position": { "value": "3" }
+}
+```
+
+**图纸元件不对时不要硬改**：`Symbol` 不是可写明细项（写未知 key 会抛 `INVALID_PARAM`）。正确做法是**删掉该图页、新建一页**（新页默认带 `Sheet-Symbol_A4`），或者停下来问用户。
+
+## 标题栏（明细表）字段
+
+### 可写字段
+
+| 写入 key | 含义 | 建议值 |
+|---|---|---|
+| `Size` | 图纸尺寸（**写入专用 key**，回读里不出现） | `A4` |
+| `Version` | 版本 | `V1.0` |
+| `Company` | 公司 | 留空或按用户 |
+| `Drawed` | 绘制 | **留空**（人工签） |
+| `Reviewed` | 审阅 | **留空**（人工签） |
+| `Part Number` | 物料编码 | 留空或按需 |
+
+### 只读派生字段（不要试图写）
+
+`@Project Name`、`@Schematic Name`、`@Board Name`、`@Page Name`、`@Page No`、`@Page Count`、`@Create Date`、`@Create Time`、`@Update Date`、`@Update Time`。
+这些由工程名/原理图名/图页名/日期自动带出——想改标题栏上的名字，去改**原理图名或工程名**，不是改这里。
+
+> 图示的 A4 标题栏：`原理图 = <工程名>-SCH`、`图页 = P1`、`版本 V1.0`、`尺寸 A4`、`页 1 共 1`、右下大字是 `@Project Name`（工程名）。
+
+## 写入方式
+
+```javascript
+// 每个明细项必须同时给 showTitle / showValue（布尔，缺一抛 INVALID_PARAM）
+const ok = await eda.dmt_Schematic.modifySchematicPageTitleBlock(true, {
+  Version: { showTitle: false, showValue: true, value: 'V1.0' },
+  Drawed:  { showTitle: false, showValue: true, value: '' },
+  Reviewed:{ showTitle: false, showValue: true, value: '' },
+});
+if (!ok) throw new Error('标题栏写入失败');
+```
+
+## 坑
+
+1. **只传要改的项**：未传的项保持当前值，不会被清空——但也不要传一堆没意义的空值。
+2. **`showTitle` / `showValue` 必填且必须是布尔**，缺失或类型错 → `INVALID_PARAM`。
+3. **未知 key 会抛错**（`INVALID_TITLE_BLOCK_ITEM`，`details.availableKeys` 回带可用 key），不再静默丢弃——所以 key 一律从 `getSchematicPageInfo().titleBlockData` 里抄，不凭记忆。
+4. **文档必须激活到具体图页**：什么都没开、或激活的是原理图根节点 → `DOCUMENT_NOT_ACTIVE`；明细表定义还没回读就绪 → `DOCUMENT_NOT_READY`（先 `openDocument` + `waitForDocumentReady`）。
+5. **尺寸是硬约束**：A4 = `1170 × 825`（10 mil）；`Size` 传非法值在内核层会抛 `TypeError`。
+6. **写入/回读的 key 名不一样**：写 `Size`，读 `Page Size`。
