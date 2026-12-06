@@ -47,7 +47,7 @@ description: >-
 
 | 步 | 做什么 | 产出 | 需要卡片？ |
 |---|---|---|---|
-| ① **确定图页** | 先列现有图页，看有没有**功能对应**的（电源页 / 接口页 / 主控页…）：有就**复用**，落到那一页继续画；确实没有才 `createSchematicPage` → 改名 → `openDocument` → `waitForDocumentReady` 新建 | 一个承载本功能的图页 | ❌ |
+| ① **确定图页** | 先列现有图页，看有没有**功能对应**的（电源页 / 接口页 / 主控页…）：有就**复用**，落到那一页继续画；确实没有才新建——**新建前必须 ask 用户确认「是否新建」和「页名」** | 一个承载本功能的图页 | ❌ |
 | ② 边框 + 名称 | 按本页模块清单，逐个画非电气矩形 + 标题，**先把版面排好**（上边对齐、间距 15） | 空的模块框 | ❌ **不需要** |
 | ③ 找方案 | `jlc-ref` 扫库内模块 / 查规格书 / 写参考卡片；器件交给 `jlc-lib` 校验 | 参考卡片（过门禁） | —— |
 | ④ 落图 | 放件 → 读引脚 → 写线 → 标签/电源地 → 位号 → NC | 完整电路 | ✔ 必须有卡 |
@@ -57,6 +57,22 @@ description: >-
 - 同一功能（比如所有电源相关电路）尽量在同一页；已有 `5V 转 3V3` 的电源页，再画 `3V3 转 1V8` 就接着放进去，不新开页。
 - 只有功能不同、或一页放不下（超出 A4 可用区）时才新建，页名体现功能（`P2-电源`、`P3-接口`）。
 - 新建前先 `getAllSchematicPagesInfo()` 看一遍现有页名，别凭印象判断"没有"。
+
+### 新建图页前必须 ask（硬门禁）
+
+**不允许自己决定"要不要新建"和"叫什么名字"。** 判定需要新建时，先用 ask 工具问用户，两个问题一起问：
+
+| 问什么 | 选项 | 说明 |
+|---|---|---|
+| 是否新建图页 | 「新建」/「并入已有页（列出候选）」 | 把现有页名一并列给用户，免得他以为没有 |
+| 新页名称 | 自由填写 | **不要自己起名、不要用 `P2-新页1` 这类占位名** |
+
+- 只有**用户明确同意**且**给了页名**，才能 `createSchematicPage` + `modifySchematicPageName`。
+- 用户选择"并入已有页"→ 用那一页，不新建。
+- 用户没回答页名 → 再问一次，不许自己填。
+- 复用已有页（无需新建）时不用 ask，除非你不确定这块电路属于哪个功能页——那就问"放哪一页"。
+
+> 这条和 jlc-hw 的铁律一致：**需要用户确认的事，只能用 ask 工具问，不能用正文提问**。
 
 **为什么框要先画**：框决定版面，电路往里填。反过来做（先画电路再补框）会反复挪元件、破坏对齐。
 
@@ -367,13 +383,14 @@ const proj = await eda.dmt_Project.getCurrentProjectInfo();     // null = 没工
 const schUuid = (await eda.dmt_Schematic.getAllSchematicsInfo())[0].uuid;
 
 // 1. 确定图页：先找有没有功能对应的页；没有才新建
-//    （已有电源页就别再开一页，接着往里画）
+//    ⚠️ 新建前必须 ask 用户：是否新建 + 页名（不许自己起名）
 const existing = (await eda.dmt_Schematic.getAllSchematicPagesInfo())
   .filter((p) => p.parentSchematicUuid === schUuid);
 let pageUuid = (existing.find((p) => String(p.name).includes('电源')) || {}).uuid;
 if (!pageUuid) {
+  // pageName 来自 ask 的用户回答，不是自己编的
   pageUuid = await eda.dmt_Schematic.createSchematicPage(schUuid);
-  await eda.dmt_Schematic.modifySchematicPageName(pageUuid, 'P2-电源');
+  await eda.dmt_Schematic.modifySchematicPageName(pageUuid, pageName);
   await eda.dmt_Project.waitForReady();                   // 工程树异步刷新
 }
 const tabId = await eda.dmt_EditorControl.openDocument(pageUuid);
