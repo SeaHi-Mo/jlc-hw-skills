@@ -56,25 +56,35 @@ BOM 位号集合  −  可买料号集合   = 无法下单（必须为空，DNP 
 - 同值不同封装的阻容尽量统一封装（全 0402 或全 0603），减少料号。
 - 0Ω 电阻可用跳线焊盘替代（省一个料号，但要确认电流）。
 
-### 价格：CLI 里拿不到（实测）
+### 价格与库存：CLI 没有，但能抓（`scripts/get-price.js`）
 
-`lceda-pro doc api --search price` 与 `--search 价格` **都是 0 命中**；器件属性
-（`lib_Device.search` 的 `otherProperty`）只有型号、封装、参数、LCSC、datasheet、BOM 分类，
-**没有价格、没有库存**。
+**CLI 原生查不到价格**：`doc api --search price` / `--search 价格` 都是 0 命中，器件属性（`lib_Device.*`）里也没有价格与库存。
 
-能拿到的只有：
+**但可以绕过去**：编辑器内置 fetch（`SYS_ClientUrl.request`）能直接拉立创商城商品页，不受 CORS 阻挡；页面内嵌 `__NEXT_DATA__` 与 JSON-LD，含价格与库存。
 
-| 想要 | CLI 能给的 |
+```powershell
+lceda-pro invoke --session <id> --code-file <本 skill 目录>/scripts/get-price.js `
+  --args '{"lcsc":"C82942"}' --timeout 90000
+# 也支持 --args '{"mpn":"ME6211C33M5G-N"}' 或 {"productId":"84106"}
+```
+
+实测 `C82942`（ME6211C33M5G-N）：
+
+| 字段 | 值 |
 |---|---|
-| 料号 | `Supplier Part`（C 编号） |
-| 一键下单页 | `PCB_ManufactureData.getComponentsOrderUrl()` → 价格/库存在那个页面算 |
-| BOM 文件 | `sch_ManufactureData.getBomFile('BOM','csv'\|'xlsx')` |
+| 价格 | `0.1723` CNY（起价，来源 `json-ld offers`） |
+| 库存 | 258064（有效库存 25806） |
+| 起订/整包 | 1 / 3000 |
+| 单位 / 包装 | 个 / 编带 |
+| 数据手册 PDF | `https://atta.szlcsc.com/upload/public/pdf/.../*.pdf` |
 
-**所以成本估算不能由 agent 凭空算**：
+⚠️ 三条限制，写进报价时必须带上：
 
-1. 别在 BOM 里写"估算单价"——CLI 没有数据源，写出来就是编的。
-2. 要报价就把 `getComponentsOrderUrl()` 的链接给用户，让他在下单页看阶梯价。
-3. 只报**结构性成本因素**（料号种类、基础库/扩展库占比、DNP 数量），这些能从 BOM 数据直接数出来。
+1. **只有起价，没有阶梯价**——静态 HTML 里 `limitNumberPrice` 是空的；不同数量的单价要人工在商品页确认。
+2. **价格/库存是抓取时快照**，随时会变；下单前以页面为准。
+3. 商品页 URL 用的是**内部商品 id**（`item.szlcsc.com/84106.html`），不是 C 编号；这个 id 从器件 `Datasheet` 链接里解析（脚本已处理）。
+
+**因此报价口径**：可以给"起价 × 数量"的量级估算，但**必须注明"起价，非阶梯价，未含上料费"**；精确报价把商品页/下单页链接给用户。
 
 ## 验收
 
