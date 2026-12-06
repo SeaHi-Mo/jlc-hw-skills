@@ -14,43 +14,74 @@ description: >-
 
 **不做**：器件选型（`jlc-lib`）、画图（`jlc-sch`）。
 
-## 核心策略：**CLI 优先，web 兜底**
+## 核心策略：**CLI 三步走完，web 才是兜底**
 
 ```
-需求 → 阶段 A：查库内复用模块（CLI，秒级）
-         ├─ 命中且参数够用 → 直接进卡片
-         └─ 没命中 / 参数不够 → 阶段 B：查 web（datasheet、原厂参考设计、开源工程）
+需求
+ ├─ A1 scan-cbb        按功能扫库内复用模块（不知道型号时）
+ ├─ A2 find-datasheet  按型号查规格书（库内 datasheet 链接 + 电气参数）
+ ├─ A3 find-ref        精确查模块/器件（补充）
+ ├─ A4 read-cbb        读成数据（连接表，agent 的判断依据）
+ ├─ A5 preview-cbb     出图（只给人看）
+ └─ 以上都拿不到 ────→ B：web（datasheet PDF、原厂参考设计、开源工程）
 ```
 
-**先 CLI 不是偏好，是因为它快且同生态**：`lib_Cbb` 返回的模块自带功能、关键参数、接口网名、封装、应用要点，还能一键落图截图（见阶段 A 第 3 步）。
+**先 CLI 不是偏好**：库内返回的是结构化数据（参数、网表、LCSC、datasheet 链接），秒级、无需联网检索；web 是最后一步，不是第一步。
 
-## 阶段 A：库内检索（CLI）
+## 阶段 A：库内检索（CLI）—— 先走完这一整段
 
-### A1. 扫（**不知道模块名**时，按功能扫）
+按 **A1 → A2 → A3** 的顺序走，每一步都可能直接结束研究；都不行才进阶段 B。
 
-这是最常见的情形：你只知道"要 12V 降到 5V、2A"，不知道库里有哪个模块能用。
+### A1. 按功能扫（**不知道模块名**时）
 
 ```powershell
 lceda-pro invoke --session <id> --code-file <本 skill 目录>/scripts/scan-cbb.js `
   --args '{"need":"12V 输入降到 5V，2A 输出"}' --timeout 120000
 ```
 
-- `need` 用自然语言写，电压/电流/功能词随便写（支持 `12V→5V`、`降到`、`500mA`、英文 `buck` 等）
-- 返回 `parsed`（解析出的 vin / vout / iout / 功能）+ `hits`（按匹配度排序，每条带 `reasons`）
-- 其它参数：`keywords` 直接指定搜索词数组、`perKeyword` 每词取多少条、`browse:true` 全库扫
+- `need` 自然语言写，电压/电流/功能词随便写（`12V→5V`、`降到`、`500mA`、`buck` 都识别）
+- 返回 `parsed`（vin / vout / iout / 功能）+ `hits`（按匹配度排序，每条带 `reasons`）
+- 其它：`keywords` 直接指定搜索词、`perKeyword` 每词取多少、`browse:true` 全库扫
 
-实测（`need = "12V 输入降到 5V，2A 输出"`）：
+实测（`12V 输入降到 5V，2A 输出`）：
 
 | 模块 | 分数 | 理由 |
 |---|---|---|
-| `LMR33630ADDAR` | 11 | 输入 12V 在 3.8–36V；**默认输出正好 5V**（无需改分压） |
+| `LMR33630ADDAR` | 11 | 输入 12V 在 3.8–36V；**默认输出正好 5V** |
 | `MP1476GTF-Z` | 11 | 输入 12V 在 4.2–18V；默认输出正好 5V |
 | `EA8212T6R` | 9 | 输入 12V 在 4.5–18V；未确认能输出 5V |
 | `TMI3113B` | 1 | 输入 12V **超范围**（2.7–5.5V），扣分 |
 
-打分是启发式（输入范围 / 输出能力 / 额定电流 / 功能词），**`reasons` 要自己读**，别只看分数。
+打分是启发式，**`reasons` 要自己读**，别只看分数。
 
-### A1b. 精确查（**已知型号 / 关键字 / LCSC**）
+### A2. 按型号查规格书（**排在 scan-cbb 之后**）
+
+```powershell
+lceda-pro invoke --session <id> --code-file <本 skill 目录>/scripts/find-datasheet.js `
+  --args '{"mpn":"ME6211C33"}' --timeout 90000
+# 已知立创编号：--args '{"lcsc":"C82942"}'
+```
+
+返回每个变体的 **`datasheet` 链接** + 从 `description` 拆出的 `params` + 按封装归组。
+
+实测 `ME6211C33`（四个变体，各有独立规格书）：
+
+| 型号 | LCSC | 封装 | datasheet |
+|---|---|---|---|
+| ME6211C33M5G | C42754311 | SOT-23-5 | `…/ME6211C33M5G/44847672.html` |
+| ME6211C33M5G-N | C82942 | SOT-23-5 | `…/ME6211C33M5G-N/84106.html` |
+| ME6211C33R5G | C235316 | SOT-353 | `…/ME6211C33R5G/235033.html` |
+| ME6211C33U4AG-N | C428904 | FBP4L | `…/ME6211C33U4AG-N/424054.html` |
+
+参数（同一型号这几个变体一致）：`工作电压 6V / 输出电压 3.3V / 输出电流 500mA / PSRR 70dB@1kHz / 固定输出`。
+
+⚠️ 三条限制：
+
+1. **链接可能为空**（实测 `ME6211-18` 就没有）→ `needsWeb:true`，转阶段 B。
+2. **链接是查看页，不是 PDF 正文**：抓 HTML 只拿到标题（JS 渲染）。它的用处是**出处凭证**；参数用 `params`，引脚/时序去厂商 PDF。
+3. **同型号不同封装 = 不同规格书**，别拿 SOT-23 的手册画 SOT-353 的封装。
+
+### A3. 精确查模块 / 器件（补充查询）
 
 ```powershell
 lceda-pro invoke --session <id> --code-file <本 skill 目录>/scripts/find-ref.js `
@@ -61,27 +92,11 @@ lceda-pro invoke --session <id> --code-file <本 skill 目录>/scripts/find-ref.
 |---|---|
 | 复用模块 + 器件一起搜 | `{"keyword":"降压"}` |
 | 只搜复用模块 | `{"keyword":"MP1476","kind":"cbb"}` |
-| 只搜器件（符号/封装/3D/LCSC） | `{"keyword":"MP1476","kind":"device"}` |
+| 只搜器件（符号/封装/3D/LCSC/datasheet） | `{"keyword":"MP1476","kind":"device"}` |
 | 按 C 编号精确定位器件 | `{"lcsc":["C316459","C1525"]}` |
 | 看某模块详情（含 `boards[0].schematic`） | `{"cbbUuid":"<uuid>","libraryUuid":"<lib>"}` |
 
-器件结果里带 **`datasheet` 链接**（立创商城的 PDF 查看页），实测 `ME6211C33` 的四个变体各有独立链接：
-
-```
-ME6211C33M5G     C42754311  SOT-23-5  → https://item.szlcsc.com/datasheet/ME6211C33M5G/44847672.html
-ME6211C33M5G-N   C82942     SOT-23-5  → https://item.szlcsc.com/datasheet/ME6211C33M5G-N/84106.html
-ME6211C33R5G     C235316    SOT-353   → https://item.szlcsc.com/datasheet/ME6211C33R5G/235033.html
-ME6211C33U4AG-N  C428904    FBP4L     → https://item.szlcsc.com/datasheet/ME6211C33U4AG-N/424054.html
-```
-
-⚠️ 两个限制：
-
-1. **链接可能为空**（实测 `ME6211-18` 的 `Datasheet` 就是空串）——空就走 web 搜 `型号 datasheet pdf`。
-2. **链接是查看页，不是 PDF 正文**：抓这个 HTML 只能拿到标题（页面靠 JS 渲染）。它适合当**出处凭证**写进卡片；要读参数，用结果里的 `description`（已含输出电压/电流/PSRR 等）或去厂商官网找 PDF。
-
-同一器件不同**封装**的 datasheet 链接不同（上面 M5G 与 R5G 就不同），选型时按封装对号入座。
-
-返回里的 `description` 就是一份结构化参考设计：
+模块的 `description` 本身就是一份结构化参考设计：
 
 ```
 功能｜1.0MHz 同步降压 DC-DC，输出 3A，输入 2.7-5.5V…
@@ -92,59 +107,37 @@ ME6211C33U4AG-N  C428904    FBP4L     → https://item.szlcsc.com/datasheet/ME62
 应用要点｜Vout=0.6×(1+R1/R2)；轻载 PFM；短路时 FB<300mV 触发降频限流
 ```
 
-
-### A2. 读成数据（**agent 用这个**，不是看图）
+### A4. 读成数据（**agent 用这个**，不是看图）
 
 ```powershell
-# 把模块放进当前（一次性）工程第一页，然后读成结构化数据
 lceda-pro invoke --session <id> --code-file <本 skill 目录>/scripts/read-cbb.js `
   --args '{"keyword":"降压"}' --timeout 180000
-
-# 只要模块自带的文字描述，不落图
---args '{"keyword":"降压","descriptionOnly":true}'
-
-# 已放置过：只解析当前页（只读）
---args '{"parseOnly":true}'
 ```
-
-返回的四块数据：
 
 | 字段 | 内容 |
 |---|---|
-| `description` | 模块自带的「功能 / 关键参数 / 接口 / 供电 / 封装 / 应用要点」 |
-| `components[]` | 位号、型号、封装、**LCSC**、厂家、`datasheet` URL、BOM 分类（Basic/Extended） |
-| `nets[]` | 每个网络名 + 挂在上面的引脚（`位号-脚号 型号-引脚名`） |
-| `raw` | 原始 Protel2 片段（调试用，截断 1200 字符） |
+| `description` | 功能 / 关键参数 / 接口 / 供电 / 封装 / 应用要点 |
+| `components[]` | 位号、型号、封装、**LCSC**、厂家、`datasheet` URL、BOM 分类 |
+| `nets[]` | 每个网络名 + 挂在它上面的引脚（`位号-脚号 型号-引脚名`） |
 
-实测样例（TMI3113B 模块）：
+实测样例（TMI3113B）：8 个器件、5 个网络，`VCC_IN → U1-1(EN) U1-4(IN) C1-2 H1-1` 这种精度，
+**足够填参考卡片的「连接表」和「器件表」，不需要任何图片**。
 
-```
-components: U1 TMI3113B SOT-23-5 C2889165 TMI(拓尔微) Datasheet=https://…/TMI3113B/3110169.html
-            C1 22uF C1206 C22367834  R1/R2 68kΩ R0603 C23231(基础库)  L1 FXL0530-2R2-M C177247
-nets:       VCC_IN → U1-1(EN) U1-4(IN) C1-2 H1-1
-            GND    → U1-2 C1-1 R2-1 H2-2 H1-2
-            $1N4   → U1-3(LX) L1-1
-            $1N6   → U1-5(FB) R1-1 R2-2 C2-1
-            VCC_OUT→ L1-2 R1-2 C2-2 H2-1
-```
+其它模式：`{"keyword":"…","descriptionOnly":true}` 只要文字；`{"parseOnly":true}` 只解析当前页。
 
-**这已经足够填参考卡片的「连接表」和「器件表」**，不需要任何图片。
-
-> 数据来源：`lib_Cbb.search/get` + `sch_Netlist.getNetlist('Protel2')`。
-> 注意 `Protel2` 是分组文本；`JLCEDA` 格式返回 JSON，但连接关系在 `components[].pins` 里，字段集合不同，不能混着解析。
-
-### A3. 看图（**只为人核对**，不是给 agent 读的）
+### A5. 看图（**只为人核对**）
 
 ```powershell
 lceda-pro invoke --session <id> --code-file <本 skill 目录>/scripts/preview-cbb.js `
   --args '{"keyword":"降压","out":"<绝对路径>/ref-preview.png"}' --timeout 180000
 ```
 
-链路（实测）：`lib_Cbb.get` → `boards[0].schematic` 当图页引用 → `placeCbbSchematicPage` → `zoomToAllPrimitives` → `getCurrentRenderedAreaImage` → `saveFileToFileSystem`。
+落图链路（实测）：`lib_Cbb.get` → `boards[0].schematic` 当图页引用 → `placeCbbSchematicPage`
+→ `zoomToAllPrimitives` → `getCurrentRenderedAreaImage` → `saveFileToFileSystem`。
 
-只在需要**人工目检**时用；agent 的判断依据应当来自 A2 的数据。
+**写操作**，只在一次性工程里跑；agent 的判断依据应来自 A4 的数据。
 
-### A4. 库内覆盖是**窄**的（实测）
+### A6. 库内覆盖是**窄**的（实测）
 
 | 需求 | 库内命中 |
 |---|---|
@@ -152,9 +145,11 @@ lceda-pro invoke --session <id> --code-file <本 skill 目录>/scripts/preview-c
 | LDO / 晶振 / RS485 / 电平转换 | ❌ |
 | 升压（5V→12V 1A）/ 锂电池充电 1A | ❌（按功能扫无候选） |
 
-**结论：命中是意外之喜，落空是常态。** 库内没有就直接进阶段 B，不要为找库内模块反复换词。
+**命中是意外之喜，落空是常态**——落空就直接进阶段 B，别为找库内模块反复换词。
 
-## 阶段 B：web 检索（T1–T4）
+## 阶段 B：web 检索（T1–T4）—— **最后兜底**
+
+只有阶段 A 拿不到（无候选、无 datasheet、参数不全、需要引脚/时序或整板方案）才走这里。
 
 | 步 | 查什么 | 怎么查 |
 |---|---|---|
