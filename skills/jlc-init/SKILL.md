@@ -357,4 +357,6 @@ return { boardRenamed, schRenamed, pcbRenamed,
 9. **别在 skill 里写死任何本机路径**：工程位置、客户端安装路径都由用户环境决定，需要时从用户输入或 CLI 输出里取。
 10. **自动生成的文档可能改不动名**：`Schematic1` 这类客户端自动生成的原理图，`modifySchematicName` 会连续返回 `false`（实测 3 轮，开图页/等就绪都做了）。**别硬试**，直接走 3.3 兜底：自建 → 改名 → 删旧 → `createBoard` 重绑。
 11. **改名/删除的返回值不可信**：`modifyPcbName` 实测第一次返回 `true` 但名字没变，第 2 轮才落地；`deleteBoard` 返回 `false` 但板子确实没了。**唯一判据是回读**——发起 → 等 ≥1 s → `waitForReady` → 读回比对 → 不对就重试，最多 4 轮。
+12. **禁止用 `copyProject` 绕过"改不了名"**：`copyProject` 是"复制工程"，客户端会弹出**「工程另存为」模态框**（默认名 `<原工程名>_copy`，带"归属/工程/简介"）。它既不是改名，还会把 CLI 挂住。改名只有一条路——见下面的手动指引。
+13. **禁止调用任何会弹模态框的接口**：`eda.sys_Dialog.*`（`showConfirmationMessage` / `showInputDialog` / `showSelectDialog`）、`copyProject`、以及 GUI 的"另存为/导入/导出"类操作。模态框会挡住编辑器，`invoke` 会一直等到 `--timeout` 才返回。**要问用户就用宿主的提问工具，不要在编辑器里弹窗。**
 
