@@ -12,12 +12,23 @@ description: >-
 - 网表里出现莫名其妙的单端网络 / 悬空引脚
 - 板子上电异常，怀疑是原理图层面接错
 
+## 前置（缺一样就别开始）
+
+| 依赖 | 怎么确认 | 缺了怎么办 |
+|---|---|---|
+| 工程已打开 | `await eda.dmt_Project.getCurrentProjectInfo()` 不为 `null` | 用 `jlc-init` 建工程，或让用户先打开 |
+| 会话 alive | `lceda-pro session list` 里有 `status=alive` | 用 `jlc-hw/scripts/launch-eda.ps1` 起一个 |
+| 目标原理图 uuid | `(await eda.dmt_Schematic.getAllSchematicsInfo())[0].uuid` | 多原理图时先问用户画哪一个 |
+| 参考卡片 | 第 0 步门禁 exit 0 | 回 `jlc-ref` 补卡片 |
+
+没有工程时实测表现：`getCurrentProjectInfo()` 返回 `null`、`getAllSchematicPagesInfo()` 返回 `undefined`、`getReadyState()` 为 `notLoaded`，第 1 步会直接卡死。
+
 ## 分工（重要）
 
 | 关注点 | 去哪 |
 |---|---|
 | 电路设计对不对（电源、去耦、保护、配置） | **本 skill** |
-| 怎么把图落到画布上（API、坐标、摆放规则、文字不压盖） | 本 skill 下方「落图」+ 本机 `lceda-pro doc api` |
+| 怎么把图落到画布上（API、坐标、摆放规则） | 本 skill 下方「落图」「摆放规则」+ 本机 `lceda-pro doc api` |
 | API 签名、单位、执行环境限制 | 本机 `lceda-pro doc api --search <关键词>` |
 
 先想清楚"要画什么"，再调 API。**先画后想**的返工成本是重画整页。
@@ -31,7 +42,7 @@ pwsh -NoProfile -File <本 skill 目录>/scripts/check-card.ps1 -Path <卡片.md
 # 机器可读：-Json
 ```
 
-体检 6 项，exit 0 才算过：
+体检 5 项，exit 0 才算过：
 
 | 检查 | 阻断条件 |
 |---|---|
@@ -96,23 +107,75 @@ pwsh -NoProfile -File <本 skill 目录>/scripts/check-card.ps1 -Path <卡片.md
 - 不用的引脚显式标 NC（不是"放着不管"）——评审和网表都要能区分"故意不接"与"漏接"。
 - DNP 件在 BOM 里标注，不要靠"位号不贴"口头约定。
 
-## 落图（8 步，API 事实以本机 `doc` 为准）
+## 落图（8 步，代码按实测订正）
 
-下面是验证过的一套骨架；换客户端版本后先用 `lceda-pro doc api --search <关键词>` 核对方法名再跑。
+> 下面每段都对着客户端 4.1.126 的 `doc api` 核过。**第 1 步的 `waitForDocumentReady`、第 6 步 `toAsync()` 自己的 `done()` 不能省**——省了要么静默失败，要么直接抛 `ReferenceError`。
 
-1. **建页**：`dmt_Schematic.createSchematicPage(schUuid)` → `modifySchematicPageName(pageUuid,'名字')` → `openDocument(pageUuid)`
-2. **放件**：`lib_Device.search(mpn)` 取 `{libraryUuid, uuid}` → `sch_PrimitiveComponent.create(dev, x, y, undefined, rot, false, true, true)`
-3. **读引脚**：`getAllPinsByPrimitiveId(id)` —— 这一步产出后面所有坐标，**绝不假设符号尺寸**
-4. **写线**：`sch_PrimitiveWire.create([x1,y1,x2,y2,…])`，中间节点**不传 net**
-5. **标签/符号**：`sch_PrimitiveAttribute.createNetLabel(x,y,net)`、`sch_PrimitiveComponent.createNetFlag('AnalogGround'|'Power', net, x, y, rot)`
-6. **位号**：`c.toAsync().setState_Designator('R101'); await done()`
-7. **标题栏**：`modifySchematicPageTitleBlock(true, { Drawed:{value:'…'}, Version:{value:'V1.0'} })`（作用于当前打开页）
-8. **验收**：网表 + 导出 PNG 目检（见下）
+```js
+// 0. 前置：工程与目标原理图
+const proj = await eda.dmt_Project.getCurrentProjectInfo();     // null = 没工程，别往下走
+const schUuid = (await eda.dmt_Schematic.getAllSchematicsInfo())[0].uuid;
 
-两条最容易忘：
+// 1. 建页 → 改名 → 打开（打开后必须等文档就绪，否则后续 create 会静默失败/挂起）
+const pageUuid = await eda.dmt_Schematic.createSchematicPage(schUuid);
+await eda.dmt_Schematic.modifySchematicPageName(pageUuid, 'P2-电源');
+await eda.dmt_Project.waitForReady();                            // 工程树异步刷新
+const tabId = await eda.dmt_EditorControl.openDocument(pageUuid);
+await eda.dmt_EditorControl.waitForDocumentReady(tabId);
 
-- 位号默认是 `R?`/`C?`，必须 `setState_Designator` 显式设置，否则十个元件十个 `R?`。
-- 电源/地符号 rotation：`0` 朝下 / `90` 朝左 / `180` 朝上，放反会压到相邻引脚上。
+// 2. 放件（dev 来自 lib_Device.search；create 返回 primitiveId）
+const hits = await eda.lib_Device.search('0603WAF6802T5E');
+const dev = { libraryUuid: hits[0].libraryUuid, uuid: hits[0].uuid };
+const cId = await eda.sch_PrimitiveComponent.create(dev, x, y, undefined, 0, false, true, true);
+
+// 3. 读引脚 —— 后面所有坐标都来自这里，绝不假设符号尺寸
+const pins = await eda.sch_PrimitiveComponent.getAllPinsByPrimitiveId(cId);
+// 需要更完整的几何（side/length/bodyBBox）时：
+// await eda.sch_SourcePin.getGeometry({ primitiveId: cId })
+
+// 4. 写线（中间节点不传 net）
+await eda.sch_PrimitiveWire.create([x1, y1, x2, y2]);
+
+// 5. 网络标签 / 电源地符号
+await eda.sch_PrimitiveAttribute.createNetLabel(x, y, 'VCC_3V3');
+await eda.sch_PrimitiveComponent.createNetFlag('AnalogGround', 'GND', x, y, 0);
+await eda.sch_PrimitiveComponent.createNetFlag('Power', 'VCC_3V3', x, y, 0);
+
+// 6. 位号（toAsync 之后要 await 它自己的 done()，不是裸 done()）
+const a = cId ? (await eda.sch_PrimitiveComponent.get([cId]))?.toAsync?.() : null;
+// 若 get 返回数组，取 [0]；随后：
+a.setState_Designator('R101');
+await a.done();
+
+// 7. 标题栏（showTitle / showValue 必填布尔，缺一抛 INVALID_PARAM）
+await eda.dmt_Schematic.modifySchematicPageTitleBlock(true, {
+  Version: { showTitle: false, showValue: true, value: 'V1.0' },
+});
+```
+
+### 电源/地符号的朝向（`createNetFlag` 的 rotation）
+
+| flag 类型 | `rotation = 0` | 要反过来 |
+|---|---|---|
+| `Power` | 朝上（引脚在下方） | `180` |
+| `AnalogGround` | 朝下（引脚在上方） | `180` |
+
+`90 / 270` 在 API 里**没有定义**，别用；放反不会报错，但引脚位置错，表现为悬空或压到相邻引脚。
+
+## 摆放规则（R1–R6）
+
+只讲相对关系，尺寸一律**现场实测**（引脚跨度、文字宽度都从 API 读回，不套经验值）。
+
+| # | 规则 | 判断标准 |
+|---|---|---|
+| R1 | **一行一链**：同一条信号通路的元件排成一条水平轴，方向统一 | 一条链上所有元件的引脚 y 重合 |
+| R2 | **能对接就不画线**：相邻元件引脚直接相接 | 元件之间没有多余线段 |
+| R3 | **只为三种情况拉开**：文字会压盖、要留分支点、要给标签让位 | 每处间距都能说出理由 |
+| R4 | **分支件同侧悬挂**：旁路/下拉/滤波件挂在主链同一边，方向一致 | 所有分支件在链的同一侧 |
+| R5 | **共用分支点**：分支件的连接点直接落在主链节点上 | 分支处只有一个交点，主干上没有为分支拐的弯 |
+| R6 | **文字不压盖是硬约束**：间距下限由位号/参数的文字宽度决定 | 两两相邻元件，位号与位号、值与值都不叠字 |
+
+> 一句话：**先让引脚能对接、分支能共用节点、同类能对齐；实在放不下才因为文字而松开。**
 
 ## 图纸与标题栏：一律 `Sheet-Symbol_A4`
 
@@ -129,10 +192,13 @@ pwsh -NoProfile -File <本 skill 目录>/scripts/check-card.ps1 -Path <卡片.md
 
 ## 验收（不通过不许进 PCB）
 
-**A. 网表**
+**A. 网表**（推荐 manufacture 接口；`sch_Netlist.getNetlist` 已标记 deprecated）
 
 ```js
-const netlist = await eda.sch_Netlist.getNetlist('Protel2');
+// 刚改完图：先等画布重建，否则可能导到旧网表
+await eda.sch_Document.waitForAllDocsConsistent();
+const file = await eda.sch_ManufactureData.getNetlistFile('netlist', 'Protel2');
+const text = await file.text();
 ```
 
 - 关键引脚逐个核对：该接的接上、该隔离的隔离。
@@ -140,14 +206,23 @@ const netlist = await eda.sch_Netlist.getNetlist('Protel2');
 
 **B. 电源域闭环**：每个电源域从源头到负载能连续走通，没有开路、没有跨域串接。
 
-**C. 目视**：`sch_ManufactureData.getPngFile('x',{width:4096})` 导出（多图页返回整本 zip），逐页看。程序说通了不算通。
+**C. 目视**（程序说通了不算通）
+
+```js
+const png = await eda.sch_ManufactureData.getPngFile('page', { width: 4096 });
+await eda.sys_FileSystem.saveFileToFileSystem('D:/out/page.png', png, undefined, true);
+```
+
+- 多图页时返回的是 **zip**（固定名 `schematic.zip`），保存时自己改名，别和 SVG 导出互相覆盖。
+- **不要用 `sys_FileSystem.saveFile`**：它会弹保存对话框，CLI 下没人点——本 skill 禁用模态框接口。
+- `saveFileToFileSystem` 需要外部交互权限；无头窗口调 `invoke` 时加 `--ext-uuid eda`。写不出去就如实说"没做目检"，不要假装看过。
 
 ## 坑
 
 1. **`createNetLabel` 会自动延伸 20–30 单位引线**，落点附近有别的网络就直接短路。标签放引出线末端并留空。
 2. **导线穿过引脚 = 与该引脚短接**。竖放的地电容尤其危险。
-3. **相邻网络两条线相交 = 合并成一个网络**。跨线必须绕行，换通道。
+3. **交叉 ≠ 连通，共享端点才连通**：两条线十字交叉默认**不连**；只有形成共享端点（T 型接头）才连。反过来说，**同一网络拆成多段 WIRE、即使端点相同也不连通**；共线的相邻段会被合并，拆长线要分次调用并验证。
 4. **大改版式别挪图元，删页重建**（`deleteSchematicPage` + `createSchematicPage`）。
-5. `/execute` 默认 30s 超时：一次调用控制在 ~60 个图元操作以内，拆 2–3 次。
+5. **单次 invoke 默认 60s**（`--timeout` 默认 60000 ms）：按 ~60 个图元操作一批，超时前主动拆成 2–3 批。
 6. 位号不设置 → 网表无法核对 → 后面所有阶段都在猜。
 
