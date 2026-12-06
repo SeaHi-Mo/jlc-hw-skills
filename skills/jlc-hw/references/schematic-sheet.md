@@ -91,4 +91,5 @@ if (!ok) throw new Error('标题栏写入失败');
 5. **文档必须激活到具体图页**：什么都没开、或激活的是原理图根节点 → `DOCUMENT_NOT_ACTIVE`；明细表定义还没回读就绪 → `DOCUMENT_NOT_READY`（先 `openDocument` + `waitForDocumentReady`）。
 6. **尺寸是硬约束**：A4 = `1170 × 825`（10 mil）；`Size` 传非法值在内核层会抛 `TypeError`。
 7. **写入/回读的 key 名不一样**：写 `Size`，读 `Page Size`。
+8. **别从 `getSchematicInfo()` / `getAllBoardsInfo()` 里取明细表**：那里的 `page[i].titleBlockData` 是**空对象**（实测），`showTitleBlock` 也不在 `titleBlockData` 里面，而在 page 对象顶层。完整明细必须用 `getSchematicPageInfo(pageUuid)`。
 
