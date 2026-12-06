@@ -91,17 +91,66 @@ await eda.sch_PrimitiveText.create(
 > ⚠️ **单位换算是最容易错的地方**：API 坐标单位是 `0.01 inch`，面板显示的 `0.2`/`0.3` 是 inch，**要 ×100**。
 > 实测写成 `0.2`/`0.3` 时，圆角几乎不可见、字号小到在 4096 宽导出图里完全看不见。
 
-### 4. GND 优先数字地，模拟地一律 AGND
+### 4. 电源/地图标与旁路电容（照 P1 实测样例）
 
-| 用途 | 调用 | 网络名 |
-|---|---|---|
-| 数字地（默认优先） | `createNetFlag('Ground', 'GND', x, y, 0)` | `GND` |
-| 模拟地 | `createNetFlag('AnalogGround', 'AGND', x, y, 0)` | `AGND` |
+P1 的 `5V 转 3V3` 是标准样例，实测抽出的符号与布局：
 
-模拟地**网络名必须写 `AGND`**，不能写 `GND`——否则网表里和数字地合并，PCB 阶段再也分不开。
-两种地朝向相同（`rotation = 0` 朝下、引脚在上；反过来用 `180`）。
+| 位置 | 用哪个符号 | 网络名 | 观测值 |
+|---|---|---|---|
+| 输入电源 | `Power-5V` | **`+5V`** | 符号在 `(x, 695)`，元件正上方 +20 |
+| 输出电源 | `Power-VCC` | **`3V3`** | 同上 |
+| 地（两处都是） | `Ground-GND` | **`GND`** | 符号在 `(x, 655)`，元件正下方 −20 |
 
-### 5. 同页多模块：第一个模块从图纸左上角起笔
+调用方式（符号由网络名决定，写错网络名符号就不对；落完回读 `component.name` 核一遍）：
+
+```js
+await eda.sch_PrimitiveComponent.createNetFlag('Power', '+5V', x, 695, 0);   // → Power-5V
+await eda.sch_PrimitiveComponent.createNetFlag('Power', '3V3',  x, 695, 0);   // → Power-VCC
+await eda.sch_PrimitiveComponent.createNetFlag('Ground', 'GND', x, 655, 0);   // → Ground-GND
+```
+
+**旁路电容：10µF + 100nF 并联**，两组一模一样（输入一组、输出一组），垂直摆放：
+
+| 位号 | 型号 | 容值 | LCSC | 中心 | 旋转 |
+|---|---|---|---|---|---|
+| C1 | CGA0402X5R106M100GT | 10µF | C6119763 | (70, 675) | 90 |
+| C2 | FCC0402B104K160AT | 100nF | C5137468 | (115, 675) | 90 |
+| C3 | CGA0402X5R106M100GT | 10µF | C6119763 | (305, 675) | 90 |
+| C4 | FCC0402B104K160AT | 100nF | C5137468 | (350, 675) | 90 |
+
+**轨与间距（实测坐标，可直接照抄）**：
+
+```
+电源轨 y = 695      元件中心 y = 675      地轨 y = 655      （±20）
+电容旋转 90 后引脚跨 40（655 ↔ 695）
+LDO 中心 (225, 685)：VIN(175,695) VSS(175,685) CE(175,675) NC(275,675) VOUT(275,695)
+模块框 (20,805) 370×250；标题「5V 转 3V3」在 (35,760)，字号 30，对齐 LEFT_BOTTOM(3)
+```
+
+CE 接 `+5V`（与 VIN 同网络），不是悬空：用 `x=165` 的竖直短线在 `y=675` 引出，T 接到 `y=695` 的主干上。
+
+### 5. 未用引脚必须打"非连接标识"，不许留空
+
+实测 P1：LDO 的 `NC` 脚上没有导线，而是打了 **No-Connect 标识**（读回 `pins[].noConnected === true`）。
+这不是装饰——它是告诉 DRC 和评审"这个脚是有意不接"，与"漏接"区分开。
+
+```js
+const r = await eda.sch_SourcePin.setNoConnect({
+  projectId: proj.uuid,        // 工程 UUID
+  schematicName: sch.name,     // 原理图名（工程内唯一）
+  pageName: page.name,         // 图页名
+  primitiveId: comp.primitiveId,
+  pinId: pin.primitiveId,      // 引脚 ID，形如 "<器件id>-e18"
+  noConnect: true,
+});
+// 返回 { ok:true, noConnect:true }；约 1 秒后用 getAllPinsByPrimitiveId 回读 noConnected 确认
+```
+
+- **No-Connect 是引脚属性，不是独立图元**：`sch_PrimitiveNoConnect` 这个命名空间**不存在**，别去找。
+- 校验方式：`(await getAllPinsByPrimitiveId(pid)).find(p => p.pinName === 'NC').noConnected === true`。
+- 取消用 `noConnect: false`（幂等）。
+
+### 6. 同页多模块：第一个模块从图纸左上角起笔
 
 - 第一个模块：`x = 20`、`y = 805`（= 825 − 20），向右下扩展
 - 后续模块：按**向下（或向右）**依次排，模块之间留 **≥ 40 单位**空白
