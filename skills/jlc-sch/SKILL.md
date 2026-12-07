@@ -238,6 +238,45 @@ const port = await eda.sch_PrimitiveComponent.createNetPort('BI', 'I2C_SDA', x, 
 
 > 错位和远置是最常见的两种难看：符号悬在离引脚 40 单位外、还偏了 5 单位，读图时无法判断它接的是哪条线。
 
+#### 先算再放：`place-symbol.js`
+
+摆符号前不要手填坐标和角度，让脚本算：
+
+```powershell
+lceda-pro invoke --session <id> --code-file <本 skill 目录>/scripts/place-symbol.js `
+  --args '{"pageName":"主控","device":"U201","pin":"VBAT","kind":"power","net":"3V3"}' --timeout 90000
+# 信号端口：kind:"port" + direction:"IN"|"OUT"|"BI"
+# 确认无误后追加 "apply":true 才真放（默认只算不放）
+```
+
+它读三样东西（都实测过）：
+
+| 要什么 | 怎么来 |
+|---|---|
+| 器件位置 | `component.x / y / rotation` |
+| **占用空间** | `sch_SourcePin.getGeometry({projectId, schematicName, pageName, primitiveId})` → `value[].bodyBBox`（**精确本体框**，不是引脚外推） |
+| 引脚连接点 | 同一个返回里的 `x / y / side(left\|right\|top\|bottom) / length` |
+
+> **取几何的三个必填参数缺一不可**：`projectId` + `schematicName` + `pageName`，少一个就 `PARAM_REQUIRED`。
+
+算法：
+
+1. 按 `pin` 找到目标脚，读 `side`；
+2. 查角度表（本节上面的四向表）得到 `rotation`；
+3. 锚点先取引脚坐标（符号引脚就在锚点上）；本体按 `PAD`（默认 8）向**外侧**展开成矩形；
+4. 与其它器件的 `bodyBBox`、以及**不终止于锚点**的导线判冲突；冲突就沿朝外方向以 5 为单位外移，最多 20；
+5. 输出 `plan`（angle / anchor / offset / 候选列表 / 冲突标记），`apply:true` 才落地。
+
+实测对照（同一页）：
+
+| 请求 | side | 算出的 plan | 与图上实测 |
+|---|---|---|---|
+| `J201 / pin 2 / port / SWDIO` | left | `angle=180`、`anchor=(655,565)`、`offset=0` | **完全一致**（手调的 `SWDIO` 就在 `(655,565)`、`rot=180`） |
+| `U201 / VBAT / power / 3V3` | left | `angle=90`、`anchor=(195,695)`、`offset=0` | 图上旧符号是 `rot=0`、偏移 20（早于本规则，属应改） |
+| `U201 / VSS / ground / GND` | right | `angle=90`、`anchor=(405,385)` | — |
+
+
+
 #### 同一器件、同一侧：要成列/成行对齐
 
 接在**同一个器件、同一侧**的多个信号符号，必须排成一条线，而且朝向一致、统一贴近器件：
