@@ -1,31 +1,30 @@
 /**
  * jlc-sch / place-labels.js
  *
- * **摆放符号名称（Name / Global Net Name）的算法**：保证标签之间、标签与符号/器件/导线**都不重叠**。
+ * 符号名称（Name / Global Net Name）摆位算法——**尺寸全部来自 CLI 实测，不做估算**。
  *
- * 与 fix-symbols 里"随手给个候选位"不同，这里做的是贪心全局布局：
- *   1. 先把所有障碍物收进"占用集合"：器件本体 bodyBBox、所有导线线段、每个符号的自身占位框；
- *   2. 按确定顺序（x 再 y）逐个处理标签；
- *   3. 对每个标签，从近到远一圈圈试位（半径 12→56，8 方向），
- *      第一个**不碰任何已占区域**的位置即采用；
- *   4. 采用后把该标签矩形**加进占用集合**，后面的标签就会绕开它；
- *   5. 全部放不下时返回 `failed`，不硬塞。
+ * 尺寸来源：
+ *   - 文字 / 符号 / 器件文字的包围盒：`eda.sch_Primitive.getPrimitivesBBox([primitiveId])`
+ *     → { minX, minY, maxX, maxY }（beta 接口，实测可用）
+ *   - 器件本体：`sch_SourcePin.getGeometry(...)` → pins[0].bodyBBox
+ *   - 导线：`sch_PrimitiveWire.getAll()` 的 line（4 元组扁平数组，步长 4）
+ *
+ * 摆位规则（由用户手工结果反推，见 SKILL）：
+ *   标签沿**本体方向**摆在符号末端之外，垂直轴上居中：
+ *     flag 横放 20 / 竖放 25；port 55
+ *   冲突时：垂直微调 ±12/±20/±28 → 半径 ×1.35 / ×1.7 → 仍不行记 kept（保持原位）
  *
  * 用法：
- *   --args '{"pageName":"主控"}'                        # 只算，不动
- *   --args '{"pageName":"主控","apply":true}'            # 真的摆
- *   --args '{"pageName":"主控","apply":true,"passes":3}' # 多轮（后一轮会重新避让前一轮结果）
- *
- * 返回：placed[]（每个标签最终坐标与半径）、failed[]、overlapsAfter（自检：还有几对重叠）
+ *   --args '{"pageName":"主控"}'             # 只算
+ *   --args '{"pageName":"主控","apply":true}' # 写入
  */
 
 const args = (typeof __CLI__ !== 'undefined' && __CLI__ && __CLI__.args) || {};
 const PAGE_NAME = args.pageName ? String(args.pageName).trim() : '';
 const APPLY = args.apply === true;
-const PASSES = Number.isFinite(Number(args.passes)) ? Math.max(1, Math.floor(Number(args.passes))) : 2;
+const EPS = 1.5;
 
 let phase = 'init';
-const EPS = 1.5;   // 重叠容差：小于 1.5 单位的蹭边不算重叠（估计框本身就有误差）
 const num = (v) => (typeof v === 'number' && isFinite(v) ? v : null);
 
 function preflight() {
@@ -35,7 +34,7 @@ function preflight() {
 }
 const editorVersion = preflight();
 
-// 符号本体方向（与连接点相反）
+// 本体方向（与连接点相反）
 const BODY = {
   power: { 0: [0, 1], 90: [-1, 0], 180: [0, -1], 270: [1, 0] },
   ground: { 0: [0, -1], 90: [1, 0], 180: [0, 1], 270: [-1, 0] },
@@ -60,13 +59,30 @@ try {
   const comps = (await eda.sch_PrimitiveComponent.getAll()) || [];
   const parts = comps.filter((c) => c.componentType === 'part');
   const syms = comps.filter((c) => c.componentType === 'netflag' || c.componentType === 'netport');
-  let wires = [];
+  let wires = [], attrs = [];
   try { wires = (await eda.sch_PrimitiveWire.getAll()) || []; } catch (e) { wires = []; }
-  let attrs = [];
   try { attrs = (await eda.sch_PrimitiveAttribute.getAll()) || []; } catch (e) { attrs = []; }
 
-  // ── 障碍：器件本体 + 导线 + 符号自身 ───────────────────────────
+  // 实测包围盒（失败返回 null，调用方跳过该障碍）
+  const bboxCache = new Map();
+  const measure = async (id) => {
+    const key = String(id);
+    if (bboxCache.has(key)) return bboxCache.get(key);
+    let box = null;
+    try {
+      const b = await eda.sch_Primitive.getPrimitivesBBox([id]);
+      if (b && isFinite(b.minX) && isFinite(b.maxX)) {
+        box = { x1: b.minX, y1: b.minY, x2: b.maxX, y2: b.maxY, w: b.maxX - b.minX, h: b.maxY - b.minY };
+      }
+    } catch (e) { box = null; }
+    bboxCache.set(key, box);
+    return box;
+  };
+
+  phase = 'measure';
   const obstacles = [];
+
+  // 器件本体（来自引脚几何）
   for (const d of parts) {
     let body = null;
     try {
@@ -76,6 +92,8 @@ try {
     } catch (e) { body = null; }
     if (body) obstacles.push({ kind: 'device', ref: d.designator, x1: body.minX, y1: body.minY, x2: body.maxX, y2: body.maxY });
   }
+
+  // 导线
   for (const w of wires) {
     const L = w.line;
     if (!Array.isArray(L) || L.length < 4) continue;
@@ -85,191 +103,124 @@ try {
     }
   }
 
-  // 器件的**文字**（位号 / 型号 / 值）也是障碍——否则标签会压在位号上
-  {
-    const partIds = new Set(parts.map((p) => String(p.primitiveId)));
-    for (const a of attrs) {
-      if (!partIds.has(String(a.parentPrimitiveId))) continue;
-      const key = String(a.key || '');
-      if (!/Designator|^Name$|^Value$|Manufacturer Part/.test(key)) continue;
-      const val = String(a.value || '').trim();
-      if (!val) continue;
-      const ax = num(a.x), ay = num(a.y);
-      if (ax === null || ay === null) continue;
-      const w = Math.max(18, val.length * 8 + 4);
-      const h = 14;
-      obstacles.push({ kind: 'part-text', ref: val, x1: ax - w / 2, x2: ax + w / 2, y1: ay - h / 2, y2: ay + h / 2 });
-    }
+  // 器件文字（位号 / 型号 / 值）——实测包围盒
+  const partIds = new Set(parts.map((p) => String(p.primitiveId)));
+  for (const a of attrs) {
+    if (!partIds.has(String(a.parentPrimitiveId))) continue;
+    if (!/Designator|^Name$|^Value$|Manufacturer Part/.test(String(a.key || ''))) continue;
+    if (!String(a.value || '').trim()) continue;
+    const b = await measure(a.primitiveId);
+    if (b) obstacles.push({ kind: 'part-text', ref: String(a.value), x1: b.x1, y1: b.y1, x2: b.x2, y2: b.y2 });
   }
 
-  // ── 待摆标签 ───────────────────────────────────────────────────
-  // 只摆**电源/地 flag** 的名称：Netport 的名称本来就画在五边形里，属于符号自身的一部分，
-  // 挪走反而离得更远（实测 SWDIO/SWCLK 被推到 r=36/40）。
-  const INCLUDE_PORTS = args.includePorts !== false;   // 默认处理端口：钉在五边形中心
+  // **引脚名 / 引脚号文字**也是障碍——否则标签会压在 PA14/SWCLK 这类脚名上（实测踩过）
+  for (const a of attrs) {
+    const k = String(a.key || '');
+    if (k !== 'Pin Name' && k !== 'Pin Number') continue;
+    if (!String(a.value || '').trim()) continue;
+    const b = await measure(a.primitiveId);
+    if (b) obstacles.push({ kind: 'pin-text', ref: String(a.value), x1: b.x1, y1: b.y1, x2: b.x2, y2: b.y2 });
+  }
+
+  // 符号自身（实测包围盒）+ 待摆标签
   const jobs = [];
   for (const s of syms) {
     const isPort = s.componentType === 'netport';
-    if (isPort && !INCLUDE_PORTS) continue;
     const kind = isPort ? 'port'
       : (String((s.component && s.component.name) || '').toLowerCase().indexOf('ground') >= 0 ? 'ground' : 'power');
     const dir = (BODY[kind] && BODY[kind][s.rotation]) || [0, 1];
-    // 符号自身占位框（收紧）：沿本体 0→12、横向半宽 9；端口五边形按 42×22 估
-    if (isPort) {
-      obstacles.push({
-        kind: 'symbol-port', owner: String(s.primitiveId), ref: s.net || s.name,
-        x1: Math.min(s.x, s.x + dir[0] * 42) - 6, x2: Math.max(s.x, s.x + dir[0] * 42) + 6,
-        y1: Math.min(s.y, s.y + dir[1] * 42) - 6, y2: Math.max(s.y, s.y + dir[1] * 42) + 6,
-      });
-    } else {
-      obstacles.push({
-        kind: 'symbol', owner: String(s.primitiveId), ref: s.net || s.name,
-        x1: Math.min(s.x, s.x + dir[0] * 12) - 6, x2: Math.max(s.x, s.x + dir[0] * 12) + 6,
-        y1: Math.min(s.y, s.y + dir[1] * 12) - 6, y2: Math.max(s.y, s.y + dir[1] * 12) + 6,
-      });
-    }
+
+    const sb = await measure(s.primitiveId);
+    if (sb) obstacles.push({ kind: isPort ? 'symbol-port' : 'symbol', owner: String(s.primitiveId), ref: s.net || s.name, x1: sb.x1, y1: sb.y1, x2: sb.x2, y2: sb.y2 });
+
     const mine = attrs.filter((a) => String(a.parentPrimitiveId) === String(s.primitiveId)
       && (String(a.key) === 'Name' || String(a.key) === 'Global Net Name')
       && String(a.value || '').trim());
     for (const at of mine) {
+      const tb = await measure(at.primitiveId);
+      if (!tb) continue;
+      // 文字框中心相对 (x,y) 的偏移：让"目标中心"可以被精确落到坐标上
+      const cx = (tb.x1 + tb.x2) / 2, cy = (tb.y1 + tb.y2) / 2;
+      const ax = num(at.x), ay = num(at.y);
       jobs.push({
         attrId: at.primitiveId, text: String(at.value), anchor: { x: s.x, y: s.y },
-        bodyDir: dir, symKind: kind, net: s.net || s.name,
-        symbolId: String(s.primitiveId), fixed: null,
+        bodyDir: dir, symKind: kind, net: s.net || s.name, symbolId: String(s.primitiveId),
+        w: tb.w, h: tb.h, offX: (ax === null ? 0 : cx - ax), offY: (ay === null ? 0 : cy - ay),
       });
     }
   }
 
-  // 同一符号的 Name 与 Global Net Name 是同一个框，只摆一次、两个一起挪
+  // 同一符号的 Name 与 Global Net Name 合并（同一框，一起挪）
   const byKey = new Map();
   for (const j of jobs) {
-    const k = String(j.anchor.x) + ',' + String(j.anchor.y) + ',' + j.text;
+    const k = String(j.anchor.x) + ',' + String(j.anchor.y) + '|' + j.symbolId;
     if (byKey.has(k)) { byKey.get(k).attrs.push(j.attrId); continue; }
-    j.key = k;
     j.attrs = [j.attrId];
     byKey.set(k, j);
   }
-  const uniq = [...byKey.values()];
-
-  // 确定性顺序
-  uniq.sort((a, b) => (a.anchor.x - b.anchor.x) || (a.anchor.y - b.anchor.y) || (a.text < b.text ? -1 : 1));
+  const uniq = [...byKey.values()].sort((a, b) => (a.anchor.x - b.anchor.x) || (a.anchor.y - b.anchor.y));
 
   phase = 'solve';
-  const placed = [];
-  const failed = [];
-  const kept = [];
+  const placed = [], failed = [], kept = [];
   const occupied = obstacles.slice();
 
-  // 候选：16 个方向（22.5° 一档）+ 细密半径（从 12 起，步长 2 递增到 40，之后放宽）
-  const DIRS = (() => {
-    const out = [];
-    for (let i = 0; i < 16; i++) {
-      const a = (Math.PI * 2 * i) / 16;
-      out.push([Math.cos(a), Math.sin(a)]);
-    }
-    return out;
-  })();
-  const RADII = [12, 14, 16, 18, 20, 22, 24, 26, 28, 30, 33, 36, 40, 45, 50, 56, 62, 70, 80, 90];
-
-  // ① 端口名称：优先钉在五边形中心；若与已占区域冲突（相邻脚常只差 10），
-  //    沿垂直/水平方向小步避让，仍保持紧贴端口。
   for (const j of uniq) {
-    if (!j.fixed) continue;
-    const w = Math.max(14, j.text.length * 5);
-    const h = 9;
-    const d = j.bodyDir || [1, 0];
-    const perp = [-d[1], d[0]];
-    const cands = [
-      [j.fixed.x, j.fixed.y],
-      [j.fixed.x + perp[0] * 12, j.fixed.y + perp[1] * 12],
-      [j.fixed.x - perp[0] * 12, j.fixed.y - perp[1] * 12],
-      [j.fixed.x + perp[0] * 20, j.fixed.y + perp[1] * 20],
-      [j.fixed.x - perp[0] * 20, j.fixed.y - perp[1] * 20],
-      [j.fixed.x + d[0] * 14, j.fixed.y + d[1] * 14],
-      [j.fixed.x - d[0] * 14, j.fixed.y - d[1] * 14],
-    ];
-    // 端口自身五边形不算障碍，只避开别的
-    const others = occupied.filter((o) => o.kind !== 'symbol-port' || o.ref !== j.net);
-    let spot = null;
-    for (const [px, py] of cands) {
-      const box = { x1: px - w / 2, x2: px + w / 2, y1: py - h / 2, y2: py + h / 2 };
-      if (others.some((o) => overlap(box, o))) continue;
-      spot = { x: px, y: py, box };
-      break;
-    }
-    if (!spot) { kept.push({ text: j.text, net: j.net, why: '端口标签无空位，保持原位' }); continue; }
-    occupied.push(spot.box);
-    placed.push({ text: j.text, net: j.net, x: spot.x, y: spot.y, radius: 0, attrs: j.attrs, fixed: true });
-  }
-
-  for (const j of uniq) {
-    if (j.fixed) continue;
-    const w = Math.max(14, j.text.length * 5);
-    const h = 9;
-
-    // ── 规则来自用户手摆的实测（J201 一带）────────────────────────
-    //   标签沿**本体方向**摆在符号末端之外，且在垂直轴上居中：
-    //     flag  : 沿本体 20（横放）/ 25（竖放）
-    //     port  : 沿本体 55（五边形长约 42 + 缺口）
-    //   冲突时优先在同一半径上**垂直微调**（±12 / ±20），再放大半径（×1.35 / ×1.7）。
     const d = j.bodyDir || [0, 1];
     const perp = [-d[1], d[0]];
     const base = j.symKind === 'port' ? 55 : (Math.abs(d[1]) > 0.5 ? 25 : 20);
+
+    // 目标点 = 文字**中心**的位置；坐标 = 目标点 - 中心偏移
     const cands = [];
     for (const scale of [1, 1.35, 1.7]) {
       const D = base * scale;
-      cands.push([j.anchor.x + d[0] * D, j.anchor.y + d[1] * D]);
+      const bx = j.anchor.x + d[0] * D, by = j.anchor.y + d[1] * D;
+      cands.push([bx, by]);
       for (const off of [12, 20, 28]) {
-        cands.push([j.anchor.x + d[0] * D + perp[0] * off, j.anchor.y + d[1] * D + perp[1] * off]);
-        cands.push([j.anchor.x + d[0] * D - perp[0] * off, j.anchor.y + d[1] * D - perp[1] * off]);
+        cands.push([bx + perp[0] * off, by + perp[1] * off]);
+        cands.push([bx - perp[0] * off, by - perp[1] * off]);
       }
     }
 
-    let best = null;
-    // 端口标签只避让"器件/器件文字/导线/其它标签"，不避让**五边形**——
-    // 实测（用户手摆 J201）端口名就摆在五边形末端 55 处，相邻端口五边形会互相压，
-    // 若把五边形当障碍就会把标签推到 75~94 之外，那是错的。
     const skipKind = j.symKind === 'port' ? new Set(['symbol-port']) : new Set();
-    for (const [px, py] of cands) {
-      const box = { x1: px - w / 2, x2: px + w / 2, y1: py - h / 2, y2: py + h / 2 };
-      const blocked = occupied.some((o) => {
+    let best = null, blockedBy = null;
+    for (const [cx, cy] of cands) {
+      const box = { x1: cx - j.w / 2, x2: cx + j.w / 2, y1: cy - j.h / 2, y2: cy + j.h / 2 };
+      const hits = occupied.filter((o) => {
         if (skipKind.has(o.kind)) return false;
         if (o.owner && o.owner === j.symbolId) return false;   // 自己的符号不算
         return overlap(box, o);
       });
-      if (blocked) continue;
-      best = { x: px, y: py, box };
-      break;
-    }
-    if (!best) { kept.push({ text: j.text, net: j.net, why: '沿本体固定位与放大位都冲突' }); continue; }
-    // 诊断：基准位（第一个候选）被谁挡住
-    let blockedBy = null;
-    {
-      const [bx, by] = cands[0];
-      const bbox = { x1: bx - w / 2, x2: bx + w / 2, y1: by - h / 2, y2: by + h / 2 };
-      const hits = occupied.filter((o) => !skipKind.has(o.kind) && !(o.owner && o.owner === j.symbolId) && overlap(bbox, o));
-      if (hits.length) blockedBy = hits.map((o) => o.kind + (o.ref ? ':' + o.ref : ''));
-      if (Math.abs(best.x - bx) > 0.01 || Math.abs(best.y - by) > 0.01) {
-        placed.push({ text: j.text, net: j.net, x: best.x, y: best.y, radius: Math.round(Math.hypot(best.x - j.anchor.x, best.y - j.anchor.y)), attrs: j.attrs, blockedBy, base: { x: bx, y: by } });
-        occupied.push(best.box);
+      if (hits.length) {
+        if (!best) blockedBy = hits.map((o) => o.kind + (o.ref ? ':' + o.ref : ''));
         continue;
       }
+      best = { cx, cy, box };
+      break;
     }
+    if (!best) { kept.push({ text: j.text, net: j.net, why: '无可用位（保持原位）' }); continue; }
     occupied.push(best.box);
-    placed.push({ text: j.text, net: j.net, x: best.x, y: best.y, radius: Math.round(Math.hypot(best.x - j.anchor.x, best.y - j.anchor.y)), attrs: j.attrs });
+    placed.push({
+      text: j.text, net: j.net,
+      x: +(best.cx - j.offX).toFixed(2), y: +(best.cy - j.offY).toFixed(2),
+      radius: Math.round(Math.hypot(best.cx - j.anchor.x, best.cy - j.anchor.y)),
+      attrs: j.attrs, blockedBy: blockedBy || undefined,
+    });
   }
 
-  // 自检：还有没有重叠对
+  // 自检：标签两两判交（用实测尺寸）
   phase = 'verify';
   const overlapsAfter = [];
+  const sizes = new Map(uniq.map((u) => [String(u.attrs[0]), { w: u.w, h: u.h }]));
   for (let i = 0; i < placed.length; i++) {
     for (let k = i + 1; k < placed.length; k++) {
-      const aw = Math.max(14, placed[i].text.length * 5); const a = { x1: placed[i].x - aw / 2, x2: placed[i].x + aw / 2, y1: placed[i].y - 4.5, y2: placed[i].y + 4.5 };
-      const bw = Math.max(14, placed[k].text.length * 5); const b = { x1: placed[k].x - bw / 2, x2: placed[k].x + bw / 2, y1: placed[k].y - 4.5, y2: placed[k].y + 4.5 };
+      const sa = sizes.get(String(placed[i].attrs[0])) || { w: 14, h: 8 };
+      const sb = sizes.get(String(placed[k].attrs[0])) || { w: 14, h: 8 };
+      const a = { x1: placed[i].x - sa.w / 2, x2: placed[i].x + sa.w / 2, y1: placed[i].y - sa.h / 2, y2: placed[i].y + sa.h / 2 };
+      const b = { x1: placed[k].x - sb.w / 2, x2: placed[k].x + sb.w / 2, y1: placed[k].y - sb.h / 2, y2: placed[k].y + sb.h / 2 };
       if (overlap(a, b)) overlapsAfter.push([placed[i].text + '@' + placed[i].net, placed[k].text + '@' + placed[k].net]);
     }
   }
 
-  // ── 落地 ───────────────────────────────────────────────────────
   phase = 'apply';
   let written = 0;
   if (APPLY) {
@@ -281,7 +232,6 @@ try {
           a.setState_Rotation(0);
           a.setState_X(p.x);
           a.setState_Y(p.y);
-          try { a.setState_AlignMode(5); } catch (e) { /* CENTER */ }
           await a.done();
           written++;
         } catch (e) { /* 单个失败不致命 */ }
@@ -295,12 +245,9 @@ try {
     editorVersion,
     page: page.name,
     counts: { symbols: syms.length, labels: uniq.length, obstacles: obstacles.length },
-    placed,
-    failed,
-    kept,
-    overlapsAfter,
+    placed, failed, kept, overlapsAfter,
     written: APPLY ? written : null,
-    note: APPLY ? '已按全局避让摆放并保存' : '仅计算；加 "apply":true 才写盘',
+    note: APPLY ? '已按实测尺寸摆放并保存' : '仅计算；加 "apply":true 才写盘',
   };
 } catch (e) {
   throw new Error('[' + phase + '] ' + ((e && e.message) || e));
