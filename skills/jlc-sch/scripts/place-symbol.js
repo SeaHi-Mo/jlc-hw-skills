@@ -48,9 +48,13 @@ const editorVersion = preflight();
 // 得 rotation 为**顺时针**：Ground 0=下/90=左/180=上/270=右，Power 0=上/90=右/180=下/270=左，
 // Port 0=右/90=下/180=左/270=上。
 // 本体必须朝"器件外侧"（远离器件本体），所以角度按引脚所在侧反着选。
+// 角度表：**按"符号连接点要朝哪"反推**，不是按本体。
+// 规则（用户确认）：符号连接点必须正对目标引脚连接点 → 连接点方向 = 引脚方向的**反向**。
+// 引脚在 left → 连接点朝 right。实测这三组值与用户手摆的三处一致：
+//   J201 端口(左侧)=180、U201 PA13 端口(右侧)=0、U201 VBAT 电源(左侧)=90。
 const ANGLE = {
-  power: { left: 270, right: 90, top: 0, bottom: 180 },
-  ground: { left: 90, right: 270, top: 180, bottom: 0 },
+  power: { left: 90, right: 270, top: 0, bottom: 180 },     // 连接点朝右=90
+  ground: { left: 270, right: 90, top: 180, bottom: 0 },
   port: { left: 180, right: 0, top: 270, bottom: 90 },
 };
 // 本体朝外后的延伸方向（用于估算占地与外移）

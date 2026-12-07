@@ -26,10 +26,11 @@ function preflight() {
 }
 const editorVersion = preflight();
 
-const ANGLE_BY_BODY = {
-  power: { top: 0, right: 90, bottom: 180, left: 270 },
-  ground: { bottom: 0, left: 90, top: 180, right: 270 },
-  port: { right: 0, bottom: 90, left: 180, top: 270 },
+// 连接点朝向 → rotation（用户确认：符号连接点必须正对引脚连接点，即连接点方向 = 引脚方向的反向）
+const ANGLE_BY_CONN = {
+  power: { right: 90, left: 270, bottom: 0, top: 180 },
+  ground: { right: 270, left: 90, bottom: 180, top: 0 },
+  port: { right: 180, left: 0, bottom: 90, top: 270 },
 };
 const opposite = (d) => ({ top: 'bottom', bottom: 'top', left: 'right', right: 'left' }[d]);
 const dirName = (dx, dy) => (Math.abs(dx) >= Math.abs(dy) ? (dx >= 0 ? 'right' : 'left') : (dy >= 0 ? 'top' : 'bottom'));
@@ -97,14 +98,15 @@ try {
     else if (bestPin && bestPin.dist <= NEAR) { back = dirName(bestPin.dx, bestPin.dy); source = 'pin-near'; }
 
     if (!back) { plan.push({ net: s.net, skippable: true, reason: '判不出回路方向', x: px, y: py, from: rot, to: null }); continue; }
-    const bodyDir = source === 'wire' ? opposite(back) : back;
-    const expected = (ANGLE_BY_BODY[kind] && ANGLE_BY_BODY[kind][bodyDir] !== undefined) ? ANGLE_BY_BODY[kind][bodyDir] : null;
+    // 连接点方向：挂引脚 → 引脚方向的反向；挂导线 → 朝导线
+    const needConn = source === 'wire' ? back : opposite(back);
+    const expected = (ANGLE_BY_CONN[kind] && ANGLE_BY_CONN[kind][needConn] !== undefined) ? ANGLE_BY_CONN[kind][needConn] : null;
     if (expected === null) { plan.push({ net: s.net, skippable: true, reason: '无角度表项', x: px, y: py, from: rot, to: null }); continue; }
 
     plan.push({
       id: s.primitiveId, type: kind, net: s.net || s.name || null,
       x: px, y: py, from: rot, to: expected,
-      needFix: rot !== expected, source, backTo: back, bodyDir,
+      needFix: rot !== expected, source, backTo: back, needConn,
     });
   }
 

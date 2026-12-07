@@ -33,18 +33,17 @@ function preflight() {
 }
 const editorVersion = preflight();
 
-// 实测角度表：**本体朝外**（远离"回到电路的方向"）
-// 用法：先求出"回路在哪一侧"（回引脚/回导线），本体朝它的反方向，再查这张表。
-const ANGLE_BY_BODY = {
-  power: { top: 0, right: 90, bottom: 180, left: 270 },
-  ground: { bottom: 0, left: 90, top: 180, right: 270 },
-  port: { right: 0, bottom: 90, left: 180, top: 270 },
+// 连接点朝向 → rotation（上表按引脚侧写，这里按"连接点朝向"写，两者等价）
+const ANGLE_BY_CONN = {
+  power: { right: 90, left: 270, bottom: 0, top: 180 },
+  ground: { right: 270, left: 90, bottom: 180, top: 0 },
+  port: { right: 180, left: 0, bottom: 90, top: 270 },
 };
-// 本体从锚点朝外的方向（按角度反查，用于估本体矩形）
+// 本体方向（与连接点相反，用于估算本体矩形）
 const DIR = {
-  power: { 0: [0, 1], 90: [1, 0], 180: [0, -1], 270: [-1, 0] },
-  ground: { 0: [0, -1], 90: [-1, 0], 180: [0, 1], 270: [1, 0] },
-  port: { 0: [1, 0], 90: [0, -1], 180: [-1, 0], 270: [0, 1] },
+  power: { 0: [0, 1], 90: [-1, 0], 180: [0, -1], 270: [1, 0] },    // 0 连接向下→本体上
+  ground: { 0: [0, -1], 90: [1, 0], 180: [0, 1], 270: [-1, 0] },   // 0 连接向上→本体下
+  port: { 0: [1, 0], 90: [0, -1], 180: [-1, 0], 270: [0, 1] },     // 0 连接向左→标签右
 };
 const dirName = (dx, dy) => (Math.abs(dx) >= Math.abs(dy) ? (dx >= 0 ? 'right' : 'left') : (dy >= 0 ? 'top' : 'bottom'));
 const opposite = (d) => ({ top: 'bottom', bottom: 'top', left: 'right', right: 'left' }[d]);
@@ -129,17 +128,13 @@ try {
     let ok = true;
     if (!back) { ok = false; reasons.push('判不出回路方向（既不在引脚附近，也不在导线端点）'); }
 
-    // D. 本体朝哪边：
-    //    · 挂在引脚上 → 本体**沿引脚所在侧继续往外伸**（引脚在 left 就朝 left，远离器件本体）
-    //    · 挂在导线端点上 → 本体朝导线的**反方向**（远离回路）
-    const bodyDir = back ? (source === 'wire' ? opposite(back) : back) : null;
-    const expected = (bodyDir && ANGLE_BY_BODY[kind]) ? ANGLE_BY_BODY[kind][bodyDir] : null;
-    if (back && (expected === null || expected === undefined)) { ok = false; reasons.push('无法判定期望角度（kind=' + kind + ' bodyDir=' + bodyDir + '）'); }
+    // D. 符号**连接点**必须正对目标连接点 → 连接点方向 = 引脚方向的反向；挂导线时朝导线
+    const needConn = back ? (source === 'wire' ? back : opposite(back)) : null;
+    const expected = (needConn && ANGLE_BY_CONN[kind]) ? ANGLE_BY_CONN[kind][needConn] : null;
+    if (back && (expected === null || expected === undefined)) { ok = false; reasons.push('无法判定期望角度（kind=' + kind + ' 连接点应朝 ' + needConn + '）'); }
     else if (back && rot !== expected) {
       ok = false;
-      reasons.push(source === 'wire'
-        ? ('角度 ' + rot + ' ≠ 期望 ' + expected + '（导线朝 ' + back + '，本体应朝 ' + bodyDir + '）')
-        : ('角度 ' + rot + ' ≠ 期望 ' + expected + '（引脚在 ' + back + '，本体应朝 ' + bodyDir + '）'));
+      reasons.push('角度 ' + rot + ' ≠ 期望 ' + expected + '（连接点应朝 ' + needConn + '，引脚在 ' + back + '/' + source + '）');
     }
 
     // D. 本体是否压到其它器件
