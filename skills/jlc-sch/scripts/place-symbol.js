@@ -107,6 +107,60 @@ try {
   const angle = (ANGLE[KIND] && ANGLE[KIND][side] !== undefined) ? ANGLE[KIND][side] : null;
   if (angle === null) throw new Error('无法判定引脚侧向（side=' + target.side + '）');
 
+  // ── 2b. 取"库符号几何"，拿到**放置前**的真实尺寸与标签锚点 ──────────
+  // lib_Symbol.getGeometry(symbolUuid, 'project') → { fullBBox, bodyBBox, pins, textAnchors }
+  // 有了它就不必"先画再量"，间距与标签偏移都能算准（API 文档明说用于写入前布局校验）。
+  const symSize = { w: 0, h: 0, nameAnchor: null, source: 'unknown' };
+  try {
+    const comps0 = (await eda.sch_PrimitiveComponent.getAll()) || [];
+    const attrs0 = (await eda.sch_PrimitiveAttribute.getAll()) || [];
+    // 找一个同类符号，从它的 Symbol 属性拿到符号 UUID
+    const refSym = comps0.find((c) => c.componentType === (KIND === 'port' ? 'netport' : 'netflag')
+      && (KIND === 'port'
+        ? true
+        : (String((c.component && c.component.name) || '').toLowerCase().indexOf(KIND === 'ground' ? 'ground' : 'power') >= 0)));
+    if (refSym) {
+      const symAttr = attrs0.find((a) => String(a.parentPrimitiveId) === String(refSym.primitiveId) && String(a.key) === 'Symbol');
+      if (symAttr) {
+        const g = await eda.lib_Symbol.getGeometry(String(symAttr.value), 'project');
+        if (g && g.fullBBox) {
+          symSize.w = g.fullBBox.maxX - g.fullBBox.minX;
+          symSize.h = g.fullBBox.maxY - g.fullBBox.minY;
+          symSize.local = { minX: g.fullBBox.minX, minY: g.fullBBox.minY, maxX: g.fullBBox.maxX, maxY: g.fullBBox.maxY };
+          const t = (g.textAnchors || []).find((t2) => String(t2.key || t2.name) === 'Name');
+          if (t) symSize.nameAnchor = { x: t.x, y: t.y };
+          symSize.source = 'lib_Symbol.getGeometry';
+        }
+      }
+    }
+  } catch (e) { /* 取不到就退回 0，只影响报告不影响放置 */ }
+
+  // ── 2c. 现有符号实测框（用于间距校验）──────────────────────────
+  const occupied = [];
+  {
+    const comps0 = (await eda.sch_PrimitiveComponent.getAll()) || [];
+    for (const c of comps0.filter((x) => x.componentType === 'netflag' || x.componentType === 'netport')) {
+      try {
+        const b = await eda.sch_Primitive.getPrimitivesBBox([c.primitiveId]);
+        if (b && isFinite(b.minX)) occupied.push({ net: c.net || c.name, x1: b.minX, y1: b.minY, x2: b.maxX, y2: b.maxY });
+      } catch (e) { /* 跳过 */ }
+    }
+  }
+
+  // 新符号在本地的框（未旋转）→ 按 rotation 旋转成世界框（以锚点为原点）
+  const rectAt = (ax, ay, rot) => {
+    if (!symSize.local) return null;
+    const L = symSize.local;
+    const pts = [[L.minX, L.minY], [L.maxX, L.minY], [L.maxX, L.maxY], [L.minX, L.maxY]];
+    const rad = (rot * Math.PI) / 180;
+    const cs = Math.cos(rad), sn = Math.sin(rad);
+    const xs = pts.map(([x, y]) => x * cs - y * sn);
+    const ys = pts.map(([x, y]) => x * sn + y * cs);
+    return { x1: ax + Math.min(...xs), x2: ax + Math.max(...xs), y1: ay + Math.min(...ys), y2: ay + Math.max(...ys) };
+  };
+  const SPACING_GAP = Number.isFinite(Number(args.gap)) ? Number(args.gap) : 3;
+  const hitsAny = (r) => occupied.filter((o) => (Math.min(r.x2, o.x2) - Math.max(r.x1, o.x1) > 0) && (Math.min(r.y2, o.y2) - Math.max(r.y1, o.y1) > 0));
+
   // ── 3. 算位置：先贴引脚，冲突再沿朝外方向外移 ─────────────────
   const bb = target.bodyBBox || null;
   const dir = OUT[KIND][side];
@@ -147,13 +201,25 @@ try {
   });
 
   const candidates = [];
-  for (let step = 0; step <= 20; step += 5) {
+  // 步长放宽到 40：端口五边形高 11，相邻引脚 10 → 必须错开 ≥14 才不叠，
+  // 只搜到 20 会漏掉"需要一个较大错位"的情形。
+  for (let step = 0; step <= 40; step += 5) {
     const ax = target.x + dir[0] * step;
     const ay = target.y + dir[1] * step;
     const r = bodyRect(ax, ay);
-    candidates.push({ offset: step, x: ax, y: ay, rect: r, hitPart: hitPart(r), hitWire: hitWire(r, ax, ay) });
+    // 用**库几何**算真实占位（含旋转），再与现有符号实测框判交——这才是"位置信息支撑"
+    const realRect = rectAt(ax, ay, angle);
+    const symHits = realRect ? hitsAny(realRect) : [];
+    candidates.push({
+      offset: step, x: ax, y: ay, rect: r, realRect,
+      hitPart: hitPart(r), hitWire: hitWire(r, ax, ay),
+      hitSymbol: symHits.map((o) => o.net),
+    });
   }
-  const chosen = candidates.find((c) => !c.hitPart && !c.hitWire) || candidates[0];
+  // 优先级：不压器件/导线/符号 → 只看不压符号 → 兜底第一个
+  const chosen = candidates.find((c) => !c.hitPart && !c.hitWire && c.hitSymbol.length === 0)
+    || candidates.find((c) => c.hitSymbol.length === 0)
+    || candidates[0];
 
   // ── 4.（可选）真的放下去 ───────────────────────────────────────
   let placed = null;
@@ -169,6 +235,13 @@ try {
     }
   }
 
+  // 可行性判定：所有候选位置都与现有符号相交 → 这个引脚**放不下**该符号
+  const feasible = chosen.hitSymbol.length === 0;
+  const hint = feasible ? null
+    : ('本引脚放不下：符号实测高 ' + symSize.h + '，同侧最小中心距需 ≥ ' + (symSize.h + SPACING_GAP)
+      + '（高 ' + symSize.h + ' + 间隙 ' + SPACING_GAP + '），而该引脚与相邻符号的中心距不足；'
+      + '要么改用间距更大的符号/连接器，要么拉开两个网络符号并补短线。');
+
   return {
     ok: true,
     editorVersion,
@@ -176,12 +249,23 @@ try {
     device: { designator: DEVICE, x: num(dev.x), y: num(dev.y), rotation: num(dev.rotation) },
     deviceBody: bb,
     pin: { name: target.pinName, number: target.pinNumber, x: target.x, y: target.y, side: target.side, length: target.length },
+    feasible,
+    hint,
     plan: {
       kind: KIND, net: NET || null, direction: KIND === 'port' ? DIRECTION : null,
       angle, anchor: { x: chosen.x, y: chosen.y }, offset: chosen.offset,
       bodyRect: chosen.rect,
-      conflicts: { part: chosen.hitPart, wire: chosen.hitWire },
-      candidates: candidates.map((c) => ({ offset: c.offset, x: c.x, y: c.y, hitPart: c.hitPart, hitWire: c.hitWire })),
+      realRect: chosen.realRect,
+      conflicts: { part: chosen.hitPart, wire: chosen.hitWire, symbols: chosen.hitSymbol },
+      candidates: candidates.map((c) => ({ offset: c.offset, x: c.x, y: c.y, hitPart: c.hitPart, hitWire: c.hitWire, hitSymbol: c.hitSymbol })),
+    },
+    symbolGeometry: {
+      source: symSize.source,
+      fullBBox: symSize.local || null,
+      size: { w: symSize.w, h: symSize.h },
+      nameAnchor: symSize.nameAnchor,
+      // 与"同侧相邻符号"的最小中心距：两符号高度之和/2 + gap（几何量，不是经验值）
+      minCenterDistanceSameSide: symSize.h ? +(symSize.h + SPACING_GAP).toFixed(1) : null,
     },
     applied: APPLY ? placed : null,
     note: APPLY ? '已按 plan 放置' : '仅计算未放置；确认后加 "apply":true 再跑一次',
