@@ -199,6 +199,34 @@ try {
   }
   const totalMove = moves.reduce((s, m) => s + Math.hypot(m.delta.x, m.delta.y), 0);
 
+  // ── 落地（可选）────────────────────────────────────────────────
+  phase = 'apply';
+  let appliedMoves = 0, appliedStubs = 0, applyErrors = [];
+  if (args.apply === true) {
+    const byId = new Map(items.map((t) => [t.id, t]));
+    for (const m of moves) {
+      const t = [...byId.values()].find((x) => x.net === m.net && Math.abs(x.x - m.to.x) < 0.01 && Math.abs(x.y - m.to.y) < 0.01);
+      if (!t) { applyErrors.push(m.net + ': 找不到图元'); continue; }
+      try {
+        const prim = (await eda.sch_PrimitiveComponent.get([t.id]))[0];
+        const a = prim.toAsync();
+        a.setState_X(m.to.x);
+        a.setState_Y(m.to.y);
+        await a.done();
+        appliedMoves++;
+      } catch (e) { applyErrors.push(m.net + ': ' + (e && e.message || e)); continue; }
+
+      // 不能沿导线滑动 → 补一段短线把新锚点接回原锚点
+      if (m.stub) {
+        try {
+          await eda.sch_PrimitiveWire.create([m.stub.from.x, m.stub.from.y, m.stub.to.x, m.stub.to.y], m.net, null, null, null);
+          appliedStubs++;
+        } catch (e) { applyErrors.push(m.net + ' 补线: ' + (e && e.message || e)); }
+      }
+    }
+    if (appliedMoves) { try { await eda.sch_Document.save(); } catch (e) { /* 忽略 */ } }
+  }
+
   return {
     ok: true,
     editorVersion,
@@ -214,7 +242,10 @@ try {
         ? '方案可把符号重叠清零（几何验证）'
         : '方案仍残留 ' + remaining.length + ' 处重叠，需人工介入',
     },
-    note: '**只算不改**；确认后由 fix 脚本按 moves 落地（挂导线的可直接滑，挂引脚的要补 stub 短线）',
+    applied: args.apply === true ? { moves: appliedMoves, stubs: appliedStubs, errors: applyErrors } : null,
+    note: args.apply === true
+      ? '已移动符号并补短线、保存；请复跑 audit-symbols 与网表核对'
+      : '**只算不改**；加 "apply":true 才落地（会改坐标并补线，需复核网表）',
   };
 } catch (e) {
   throw new Error('[' + phase + '] ' + ((e && e.message) || e));
