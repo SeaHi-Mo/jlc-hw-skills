@@ -102,17 +102,30 @@ try {
   }
 
   // ── 待摆标签 ───────────────────────────────────────────────────
+  // 只摆**电源/地 flag** 的名称：Netport 的名称本来就画在五边形里，属于符号自身的一部分，
+  // 挪走反而离得更远（实测 SWDIO/SWCLK 被推到 r=36/40）。
+  const INCLUDE_PORTS = args.includePorts !== false;   // 默认处理端口：钉在五边形中心
   const jobs = [];
   for (const s of syms) {
-    const kind = s.componentType === 'netport' ? 'port'
+    const isPort = s.componentType === 'netport';
+    if (isPort && !INCLUDE_PORTS) continue;
+    const kind = isPort ? 'port'
       : (String((s.component && s.component.name) || '').toLowerCase().indexOf('ground') >= 0 ? 'ground' : 'power');
     const dir = (BODY[kind] && BODY[kind][s.rotation]) || [0, 1];
-    // 符号自身占位框：沿本体伸 24、横向半宽 7
-    obstacles.push({
-      kind: 'symbol', ref: s.net || s.name,
-      x1: Math.min(s.x, s.x + dir[0] * 24) - 7, x2: Math.max(s.x, s.x + dir[0] * 24) + 7,
-      y1: Math.min(s.y, s.y + dir[1] * 24) - 7, y2: Math.max(s.y, s.y + dir[1] * 24) + 7,
-    });
+    // 符号自身占位框（收紧）：沿本体 0→12、横向半宽 9；端口五边形按 42×22 估
+    if (isPort) {
+      obstacles.push({
+        kind: 'symbol-port', ref: s.net || s.name,
+        x1: Math.min(s.x, s.x + dir[0] * 42) - 11, x2: Math.max(s.x, s.x + dir[0] * 42) + 11,
+        y1: Math.min(s.y, s.y + dir[1] * 42) - 11, y2: Math.max(s.y, s.y + dir[1] * 42) + 11,
+      });
+    } else {
+      obstacles.push({
+        kind: 'symbol', ref: s.net || s.name,
+        x1: Math.min(s.x, s.x + dir[0] * 12) - 9, x2: Math.max(s.x, s.x + dir[0] * 12) + 9,
+        y1: Math.min(s.y, s.y + dir[1] * 12) - 9, y2: Math.max(s.y, s.y + dir[1] * 12) + 9,
+      });
+    }
     const mine = attrs.filter((a) => String(a.parentPrimitiveId) === String(s.primitiveId)
       && (String(a.key) === 'Name' || String(a.key) === 'Global Net Name')
       && String(a.value || '').trim());
@@ -120,6 +133,8 @@ try {
       jobs.push({
         attrId: at.primitiveId, text: String(at.value), anchor: { x: s.x, y: s.y },
         bodyDir: dir, symKind: kind, net: s.net || s.name,
+        // 端口名称**钉在五边形中心**（这是端口的原生画法，不算"压在符号上"）
+        fixed: isPort ? { x: s.x + dir[0] * 21, y: s.y + dir[1] * 21 } : null,
       });
     }
   }
@@ -141,6 +156,7 @@ try {
   phase = 'solve';
   const placed = [];
   const failed = [];
+  const kept = [];
   const occupied = obstacles.slice();
 
   // 候选：16 个方向（22.5° 一档）+ 细密半径（从 12 起，步长 2 递增到 40，之后放宽）
@@ -154,9 +170,42 @@ try {
   })();
   const RADII = [12, 14, 16, 18, 20, 22, 24, 26, 28, 30, 33, 36, 40, 45, 50, 56, 62, 70, 80, 90];
 
+  // ① 端口名称：优先钉在五边形中心；若与已占区域冲突（相邻脚常只差 10），
+  //    沿垂直/水平方向小步避让，仍保持紧贴端口。
   for (const j of uniq) {
+    if (!j.fixed) continue;
     const w = Math.max(24, j.text.length * 8 + 6);
     const h = 15;
+    const d = j.bodyDir || [1, 0];
+    const perp = [-d[1], d[0]];
+    const cands = [
+      [j.fixed.x, j.fixed.y],
+      [j.fixed.x + perp[0] * 12, j.fixed.y + perp[1] * 12],
+      [j.fixed.x - perp[0] * 12, j.fixed.y - perp[1] * 12],
+      [j.fixed.x + perp[0] * 20, j.fixed.y + perp[1] * 20],
+      [j.fixed.x - perp[0] * 20, j.fixed.y - perp[1] * 20],
+      [j.fixed.x + d[0] * 14, j.fixed.y + d[1] * 14],
+      [j.fixed.x - d[0] * 14, j.fixed.y - d[1] * 14],
+    ];
+    // 端口自身五边形不算障碍，只避开别的
+    const others = occupied.filter((o) => o.kind !== 'symbol-port' || o.ref !== j.net);
+    let spot = null;
+    for (const [px, py] of cands) {
+      const box = { x1: px - w / 2, x2: px + w / 2, y1: py - h / 2, y2: py + h / 2 };
+      if (others.some((o) => overlap(box, o))) continue;
+      spot = { x: px, y: py, box };
+      break;
+    }
+    if (!spot) { kept.push({ text: j.text, net: j.net, why: '端口标签无空位，保持原位' }); continue; }
+    occupied.push(spot.box);
+    placed.push({ text: j.text, net: j.net, x: spot.x, y: spot.y, radius: 0, attrs: j.attrs, fixed: true });
+  }
+
+  for (const j of uniq) {
+    if (j.fixed) continue;
+    const w = Math.max(24, j.text.length * 8 + 6);
+    const h = 15;
+
     // 方向排序：本体方向优先，其次轴向，再斜向
     const scored = DIRS.map((d) => {
       const dot = d[0] * j.bodyDir[0] + d[1] * j.bodyDir[1];
@@ -220,6 +269,7 @@ try {
     counts: { symbols: syms.length, labels: uniq.length, obstacles: obstacles.length },
     placed,
     failed,
+    kept,
     overlapsAfter,
     written: APPLY ? written : null,
     note: APPLY ? '已按全局避让摆放并保存' : '仅计算；加 "apply":true 才写盘',
