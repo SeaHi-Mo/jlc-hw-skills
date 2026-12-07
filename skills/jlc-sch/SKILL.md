@@ -277,6 +277,33 @@ lceda-pro invoke --session <id> --code-file <本 skill 目录>/scripts/place-sym
 
 
 
+### 读引脚功能：`read-pins.js`
+
+```powershell
+lceda-pro invoke --session <id> --code-file <本 skill 目录>/scripts/read-pins.js `
+  --args '{"pageName":"主控","device":"U201"}' --timeout 90000
+```
+
+返回每个脚的：`number` / `name` / `aliases`（按 `/` 拆）/ `side` / `direction` / `length` / `noConnected` / `role` / `at`。
+
+**关键事实（实测）：库内器件的 `direction` 大多填 `Undefined`** —— `getGeometry` 与
+`getAllPinsByPrimitiveId` 都返回 `Undefined`，`audit-symbols` 的整个判据因而**不能依赖它**。
+真正有用的功能信息只写在**引脚名**里：`PA13/SWDIO`、`PC13/TAMPER-RTC`、`VIN`、`VOUT`、`CE`…
+
+所以脚本按名字猜 `role`（`power`/`ground`/`out`/`enable`/`gpio`/`debug`/`clock`/`reset`/`nc`/`usb_or_comm`/`other`），
+只作**线索**，定论仍看 datasheet。
+
+实测分布：
+
+| 器件 | 引脚 | role 分布 | direction |
+|---|---|---|---|
+| `U201` CH32V407RET6 | 64 | power 7 / gpio 47 / clock 2 / reset 1 / ground 3 / other 4 | 全 `Undefined` |
+| `U1` ME6211 | 5 | power 1(VIN) / out 1(VOUT) / ground 1(VSS) / enable 1(CE) / nc 1 | 全 `Undefined` |
+| `USB1` TYPE-C16PIN | 16 | power 2(VBUS) / ground 2 / usb_or_comm 8 / other 4 | 全 `Undefined` |
+
+> 电阻（0603WAF…）的引脚反而被标成 `IN` —— 这显然是库的错误，**说明 `direction` 字段不可信**，
+> 既不能用来判信号方向，也不能用来判电源/地。
+
 #### 审计已有符号：`audit-symbols.js`（不靠看图）
 
 布局对不对，**用几何算**，不要靠截图看：
