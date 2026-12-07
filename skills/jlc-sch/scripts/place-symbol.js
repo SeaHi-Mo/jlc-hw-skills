@@ -44,9 +44,13 @@ function preflight() {
 }
 const editorVersion = preflight();
 
+// 实测（客户端 4.1.126）：用符号 Name 属性相对锚点的偏移反推"本体朝哪边"，
+// 得 rotation 为**顺时针**：Ground 0=下/90=左/180=上/270=右，Power 0=上/90=右/180=下/270=左，
+// Port 0=右/90=下/180=左/270=上。
+// 本体必须朝"器件外侧"（远离器件本体），所以角度按引脚所在侧反着选。
 const ANGLE = {
-  power: { left: 90, right: 270, top: 0, bottom: 180 },
-  ground: { left: 270, right: 90, top: 180, bottom: 0 },
+  power: { left: 270, right: 90, top: 0, bottom: 180 },
+  ground: { left: 90, right: 270, top: 180, bottom: 0 },
   port: { left: 180, right: 0, top: 270, bottom: 90 },
 };
 // 本体朝外后的延伸方向（用于估算占地与外移）
