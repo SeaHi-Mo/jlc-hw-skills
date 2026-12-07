@@ -141,19 +141,32 @@ try {
           && (String(x.key) === 'Name' || String(x.key) === 'Global Net Name'));
         if (!mine.length) continue;
 
-        // 候选位：本体侧优先，再上下左右，距离 16/26
+        // 候选位：绕符号一圈（8 方向 × 3 个半径），优先本体侧
         const bodyDir = (BODY[t.type] && BODY[t.type][t.to]) || [0, 1];
+        const dirs = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]];
+        const radii = [22, 32, 44];
         const cands = [];
-        for (const d of [16, 26]) {
-          cands.push([t.x + bodyDir[0] * d, t.y + bodyDir[1] * d]);
-          cands.push([t.x, t.y + d], [t.x, t.y - d], [t.x + d, t.y], [t.x - d, t.y]);
-        }
+        // 本体侧优先
+        for (const r of radii) cands.push([t.x + bodyDir[0] * r, t.y + bodyDir[1] * r]);
+        for (const r of radii) for (const d of dirs) cands.push([t.x + d[0] * r, t.y + d[1] * r]);
 
         // 粗略文字框（宽按字符数估）
-        const textW = Math.max(20, String(mine[0].value || '').length * 8);
-        const textH = 14;
+        const textW = Math.max(24, String(mine[0].value || '').length * 9);
+        const textH = 16;
+
+        // **符号自己的占位**：沿本体方向伸 24、横向半宽 10（竖放/横放都适用）
+        const symBox = {
+          x1: Math.min(t.x, t.x + bodyDir[0] * 24) - 10,
+          x2: Math.max(t.x, t.x + bodyDir[0] * 24) + 10,
+          y1: Math.min(t.y, t.y + bodyDir[1] * 24) - 10,
+          y2: Math.max(t.y, t.y + bodyDir[1] * 24) + 10,
+        };
+        const overlap = (r, b) => (Math.min(r.x2, b.x2) - Math.max(r.x1, b.x1) > 0)
+          && (Math.min(r.y2, b.y2) - Math.max(r.y1, b.y1) > 0);
+
         const boxHit = (px, py) => {
           const r = { x1: px - textW / 2, x2: px + textW / 2, y1: py - textH / 2, y2: py + textH / 2 };
+          if (overlap(r, symBox)) return true;                       // ← 不和符号自己重叠
           for (const sg of segs) {
             const [x1, y1, x2, y2] = sg;
             if (Math.max(x1, x2) < r.x1 || Math.min(x1, x2) > r.x2 || Math.max(y1, y2) < r.y1 || Math.min(y1, y2) > r.y2) continue;
@@ -161,12 +174,11 @@ try {
           }
           for (const d of devices) {
             if (!d.body) continue;
-            const b = d.body;
-            if ((Math.min(r.x2, b.maxX) - Math.max(r.x1, b.minX) > 0) && (Math.min(r.y2, b.maxY) - Math.max(r.y1, b.minY) > 0)) return true;
+            if (overlap(r, { x1: d.body.minX, x2: d.body.maxX, y1: d.body.minY, y2: d.body.maxY })) return true;
           }
           return false;
         };
-        const spot = cands.find(([px, py]) => !boxHit(px, py)) || cands[0];
+        const spot = cands.find(([px, py]) => !boxHit(px, py)) || cands[cands.length - 1];
 
         for (const at of mine) {
           const ap = (await eda.sch_PrimitiveAttribute.get([at.primitiveId]))[0];
