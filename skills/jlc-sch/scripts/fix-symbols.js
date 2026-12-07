@@ -141,32 +141,35 @@ try {
           && (String(x.key) === 'Name' || String(x.key) === 'Global Net Name'));
         if (!mine.length) continue;
 
-        // 候选位：绕符号一圈（8 方向 × 3 个半径），优先本体侧
+        // 标签位置算法：**贴在本体旁边**，不是丢到远处。
+        // 1) alignMode 统一 CENTER(5)，让 (x,y) 就是文字中心，位置可预测
+        // 2) 候选：沿本体方向 18/24（主位），再垂直两侧 14/20，最后对角
         const bodyDir = (BODY[t.type] && BODY[t.type][t.to]) || [0, 1];
-        const dirs = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]];
-        const radii = [22, 32, 44];
+        const perp = [-bodyDir[1], bodyDir[0]];
         const cands = [];
-        // 本体侧优先
-        for (const r of radii) cands.push([t.x + bodyDir[0] * r, t.y + bodyDir[1] * r]);
-        for (const r of radii) for (const d of dirs) cands.push([t.x + d[0] * r, t.y + d[1] * r]);
+        for (const d of [18, 24]) {
+          cands.push([t.x + bodyDir[0] * d, t.y + bodyDir[1] * d]);                 // 本体正前方
+          cands.push([t.x + perp[0] * 14, t.y + perp[1] * 14]);                     // 垂直一侧
+          cands.push([t.x - perp[0] * 14, t.y - perp[1] * 14]);                     // 垂直另一侧
+        }
+        cands.push([t.x - bodyDir[0] * 16, t.y - bodyDir[1] * 16]);                 // 连接侧留空
 
-        // 粗略文字框（宽按字符数估）
         const textW = Math.max(24, String(mine[0].value || '').length * 9);
-        const textH = 16;
+        const textH = 14;
 
-        // **符号自己的占位**：沿本体方向伸 24、横向半宽 10（竖放/横放都适用）
+        // 符号自身占位：沿本体方向半长 12、横向半厚 7（近似）
         const symBox = {
-          x1: Math.min(t.x, t.x + bodyDir[0] * 24) - 10,
-          x2: Math.max(t.x, t.x + bodyDir[0] * 24) + 10,
-          y1: Math.min(t.y, t.y + bodyDir[1] * 24) - 10,
-          y2: Math.max(t.y, t.y + bodyDir[1] * 24) + 10,
+          x1: Math.min(t.x, t.x + bodyDir[0] * 24) - 7,
+          x2: Math.max(t.x, t.x + bodyDir[0] * 24) + 7,
+          y1: Math.min(t.y, t.y + bodyDir[1] * 24) - 7,
+          y2: Math.max(t.y, t.y + bodyDir[1] * 24) + 7,
         };
         const overlap = (r, b) => (Math.min(r.x2, b.x2) - Math.max(r.x1, b.x1) > 0)
           && (Math.min(r.y2, b.y2) - Math.max(r.y1, b.y1) > 0);
 
         const boxHit = (px, py) => {
           const r = { x1: px - textW / 2, x2: px + textW / 2, y1: py - textH / 2, y2: py + textH / 2 };
-          if (overlap(r, symBox)) return true;                       // ← 不和符号自己重叠
+          if (overlap(r, symBox)) return true;                       // ← 不压符号自身
           for (const sg of segs) {
             const [x1, y1, x2, y2] = sg;
             if (Math.max(x1, x2) < r.x1 || Math.min(x1, x2) > r.x2 || Math.max(y1, y2) < r.y1 || Math.min(y1, y2) > r.y2) continue;
@@ -178,14 +181,15 @@ try {
           }
           return false;
         };
-        const spot = cands.find(([px, py]) => !boxHit(px, py)) || cands[cands.length - 1];
+        const spot = cands.find(([px, py]) => !boxHit(px, py)) || cands[0];
 
         for (const at of mine) {
           const ap = (await eda.sch_PrimitiveAttribute.get([at.primitiveId]))[0];
           const aa = ap.toAsync();
-          aa.setState_Rotation(0);
+          aa.setState_Rotation(0);          // 文字水平
           aa.setState_X(spot[0]);
           aa.setState_Y(spot[1]);
+          try { aa.setState_AlignMode(5); } catch (e) { /* CENTER(5)：位置即文字中心，便于预测 */ }
           await aa.done();
           labelFixed++;
         }
