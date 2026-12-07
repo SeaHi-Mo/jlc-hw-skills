@@ -113,8 +113,14 @@ try {
   const todo = plan.filter((p) => p.needFix);
 
   phase = 'apply';
-  let applied = 0, failed = 0;
+  let applied = 0, failed = 0, labelFixed = 0;
   if (APPLY) {
+    // 本体（符号）方向（与连接点相反），用于给标签定偏移
+    const BODY = {
+      power: { 0: [0, 1], 90: [-1, 0], 180: [0, -1], 270: [1, 0] },
+      ground: { 0: [0, -1], 90: [1, 0], 180: [0, 1], 270: [-1, 0] },
+      port: { 0: [1, 0], 90: [0, -1], 180: [-1, 0], 270: [0, 1] },
+    };
     for (const t of todo) {
       try {
         const prim = (await eda.sch_PrimitiveComponent.get([t.id]))[0];
@@ -124,6 +130,56 @@ try {
         applied++;
       } catch (e) { failed++; }
     }
+
+    // 标签：Name / Global Net Name 是**独立属性图元**，有自己的 rotation 与坐标。
+    // 1) rotation 置 0 → 文字水平；2) 在符号四周试候选位，选一个不撞导线/器件本体的。
+    const labelTargets = args.allLabels === true ? plan.filter((p) => p.id) : todo;
+    for (const t of labelTargets) {
+      try {
+        const attrs = (await eda.sch_PrimitiveAttribute.getAll()) || [];
+        const mine = attrs.filter((x) => String(x.parentPrimitiveId) === String(t.id)
+          && (String(x.key) === 'Name' || String(x.key) === 'Global Net Name'));
+        if (!mine.length) continue;
+
+        // 候选位：本体侧优先，再上下左右，距离 16/26
+        const bodyDir = (BODY[t.type] && BODY[t.type][t.to]) || [0, 1];
+        const cands = [];
+        for (const d of [16, 26]) {
+          cands.push([t.x + bodyDir[0] * d, t.y + bodyDir[1] * d]);
+          cands.push([t.x, t.y + d], [t.x, t.y - d], [t.x + d, t.y], [t.x - d, t.y]);
+        }
+
+        // 粗略文字框（宽按字符数估）
+        const textW = Math.max(20, String(mine[0].value || '').length * 8);
+        const textH = 14;
+        const boxHit = (px, py) => {
+          const r = { x1: px - textW / 2, x2: px + textW / 2, y1: py - textH / 2, y2: py + textH / 2 };
+          for (const sg of segs) {
+            const [x1, y1, x2, y2] = sg;
+            if (Math.max(x1, x2) < r.x1 || Math.min(x1, x2) > r.x2 || Math.max(y1, y2) < r.y1 || Math.min(y1, y2) > r.y2) continue;
+            return true;
+          }
+          for (const d of devices) {
+            if (!d.body) continue;
+            const b = d.body;
+            if ((Math.min(r.x2, b.maxX) - Math.max(r.x1, b.minX) > 0) && (Math.min(r.y2, b.maxY) - Math.max(r.y1, b.minY) > 0)) return true;
+          }
+          return false;
+        };
+        const spot = cands.find(([px, py]) => !boxHit(px, py)) || cands[0];
+
+        for (const at of mine) {
+          const ap = (await eda.sch_PrimitiveAttribute.get([at.primitiveId]))[0];
+          const aa = ap.toAsync();
+          aa.setState_Rotation(0);
+          aa.setState_X(spot[0]);
+          aa.setState_Y(spot[1]);
+          await aa.done();
+          labelFixed++;
+        }
+      } catch (e) { /* 单个标签失败不致命 */ }
+    }
+
     if (applied) {
       try { await eda.sch_Document.save(); } catch (e) { /* 保存失败不致命 */ }
     }
@@ -135,8 +191,8 @@ try {
     page: page.name,
     counts: { symbols: syms.length, needFix: todo.length },
     plan,
-    applied: APPLY ? { applied, failed } : null,
-    note: APPLY ? '已按计划旋转并保存' : '仅计划；加 "apply":true 才执行（只改角度、不动坐标）',
+    applied: APPLY ? { applied, failed, labelFixed } : null,
+    note: APPLY ? '已旋转符号并把 Name/Global Net Name 标签摆正' : '仅计划；加 "apply":true 才执行（只改角度与标签，不动坐标）',
   };
 } catch (e) {
   throw new Error('[' + phase + '] ' + ((e && e.message) || e));
