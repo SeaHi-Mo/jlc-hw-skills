@@ -304,7 +304,23 @@ lceda-pro invoke --session <id> --code-file <本 skill 目录>/scripts/read-pins
 > 电阻（0603WAF…）的引脚反而被标成 `IN` —— 这显然是库的错误，**说明 `direction` 字段不可信**，
 > 既不能用来判信号方向，也不能用来判电源/地。
 
-#### 符号互不重叠：`plan-symbols.js`（只算不改）
+### 按审计结果批量修角度：`fix-symbols.js`
+
+```powershell
+lceda-pro invoke --session <id> --code-file <本 skill 目录>/scripts/fix-symbols.js `
+  --args '{"pageName":"主控"}'                        # 只出计划
+  --args '{"pageName":"主控","apply":true}'            # 真改（只改角度、不动坐标）
+  --args '{"pageName":"主控","apply":true,"allLabels":true}'   # 顺带把所有标签摆正
+```
+
+- 只做两件事：把 `rotation` 改成"连接点正对引脚"的值；把 `Name`/`Global Net Name` 的
+  `rotation` 置 0 并挪到不压符号/导线/器件的位置。
+- **不动坐标**（锚点不动 → 连通性不变），要挪位置请用 `place-symbol.js` / `plan-symbols.js`。
+- 实测：主控页 `applied=15 failed=0`，改完 `audit-symbols.js` 24/24 通过。
+
+
+
+### 符号互不重叠：`plan-symbols.js`（只算不改）
 
 标签算法只管"名称"，**符号本身仍可能重叠**。最典型：端口五边形实测**高 11**，
 而芯片/连接器引脚间距常常只有 **10** → 相邻引脚各放一个端口，必然叠 1 单位。
@@ -330,6 +346,8 @@ lceda-pro invoke --session <id> --code-file <本 skill 目录>/scripts/plan-symb
 > **只算不改**。落地要动符号坐标与导线段，属于改图，需单独确认并复核网表。
 
 
+### 审计已有符号：`audit-symbols.js`（不靠看图）
+
 布局对不对，**用几何算**，不要靠截图看：
 
 ```powershell
@@ -348,19 +366,19 @@ lceda-pro invoke --session <id> --code-file <本 skill 目录>/scripts/audit-sym
 
 返回 `symbols[]`（逐符号 `expectedAngle / 实际 rot / backTo / reasons`）与 `summary.byReason`。
 
-实测两页结果：
+实测两页结果（角度表定型后复测）：
 
-| 页 | 符号数 | 通过 | 失败 | 主要原因 |
+| 页 | 符号数 | 角度/对齐失败 | 符号互相重叠 | 结论 |
 |---|---|---|---|---|
-| `主控` | 24 | 9 | **15** | 7 个 `rot=90` 该是 `270`（3V3 在芯片左侧）；另 4 个**本体压进 U201/J201** |
-| `接口与电源` | 13 | 10 | 3 | 挂导线端点的 `VBUS`/`GND` 角度反了 |
+| `主控` | 24 | 0 | **3** | 角度全对，剩 3 处符号叠边待处理 |
+| `接口与电源` | 13 | 0 | 0 | 完全通过 |
 
 > 这条算法能替代"看图像判断符号正不正"：`本体压到器件 U201` 这种结论，几何能直接给出，
 > 而截图只能靠人眼猜。**图片仍要看**，但用来看文字压盖、整体观感，不用来判符号方向。
 
 
 
-#### 同一器件、同一侧：要成列/成行对齐
+### 同一器件、同一侧：要成列/成行对齐
 
 接在**同一个器件、同一侧**的多个信号符号，必须排成一条线，而且朝向一致、统一贴近器件：
 
