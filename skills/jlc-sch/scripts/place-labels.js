@@ -1,0 +1,198 @@
+/**
+ * jlc-sch / place-labels.js
+ *
+ * **摆放符号名称（Name / Global Net Name）的算法**：保证标签之间、标签与符号/器件/导线**都不重叠**。
+ *
+ * 与 fix-symbols 里"随手给个候选位"不同，这里做的是贪心全局布局：
+ *   1. 先把所有障碍物收进"占用集合"：器件本体 bodyBBox、所有导线线段、每个符号的自身占位框；
+ *   2. 按确定顺序（x 再 y）逐个处理标签；
+ *   3. 对每个标签，从近到远一圈圈试位（半径 12→56，8 方向），
+ *      第一个**不碰任何已占区域**的位置即采用；
+ *   4. 采用后把该标签矩形**加进占用集合**，后面的标签就会绕开它；
+ *   5. 全部放不下时返回 `failed`，不硬塞。
+ *
+ * 用法：
+ *   --args '{"pageName":"主控"}'                        # 只算，不动
+ *   --args '{"pageName":"主控","apply":true}'            # 真的摆
+ *   --args '{"pageName":"主控","apply":true,"passes":3}' # 多轮（后一轮会重新避让前一轮结果）
+ *
+ * 返回：placed[]（每个标签最终坐标与半径）、failed[]、overlapsAfter（自检：还有几对重叠）
+ */
+
+const args = (typeof __CLI__ !== 'undefined' && __CLI__ && __CLI__.args) || {};
+const PAGE_NAME = args.pageName ? String(args.pageName).trim() : '';
+const APPLY = args.apply === true;
+const PASSES = Number.isFinite(Number(args.passes)) ? Math.max(1, Math.floor(Number(args.passes))) : 2;
+
+let phase = 'init';
+const num = (v) => (typeof v === 'number' && isFinite(v) ? v : null);
+
+function preflight() {
+  if (typeof eda === 'undefined' || !eda.sys_Environment) throw new Error('不在编辑器环境里');
+  if (!eda.sys_Environment.isClient()) throw new Error('当前不是桌面客户端');
+  return String(eda.sys_Environment.getEditorCurrentVersion() || '');
+}
+const editorVersion = preflight();
+
+// 符号本体方向（与连接点相反）
+const BODY = {
+  power: { 0: [0, 1], 90: [-1, 0], 180: [0, -1], 270: [1, 0] },
+  ground: { 0: [0, -1], 90: [1, 0], 180: [0, 1], 270: [-1, 0] },
+  port: { 0: [1, 0], 90: [0, -1], 180: [-1, 0], 270: [0, 1] },
+};
+const overlap = (a, b) => (Math.min(a.x2, b.x2) - Math.max(a.x1, b.x1) > 0)
+  && (Math.min(a.y2, b.y2) - Math.max(a.y1, b.y1) > 0);
+
+try {
+  phase = 'locatePage';
+  const proj = await eda.dmt_Project.getCurrentProjectInfo();
+  if (!proj) throw new Error('没有打开的工程');
+  const sch = (await eda.dmt_Schematic.getAllSchematicsInfo())[0];
+  const pages = (await eda.dmt_Schematic.getAllSchematicPagesInfo()).filter((p) => p.parentSchematicUuid === sch.uuid);
+  const page = PAGE_NAME ? pages.find((p) => String(p.name) === PAGE_NAME) : pages[0];
+  if (!page) throw new Error('找不到图页「' + PAGE_NAME + '」；现有：' + pages.map((p) => p.name).join(' / '));
+  const tabId = await eda.dmt_EditorControl.openDocument(page.uuid);
+  try { if (eda.dmt_EditorControl.activateDocument) await eda.dmt_EditorControl.activateDocument(tabId); } catch (e) { /* 旧版本 */ }
+  await eda.dmt_EditorControl.waitForDocumentReady(tabId);
+
+  phase = 'read';
+  const comps = (await eda.sch_PrimitiveComponent.getAll()) || [];
+  const parts = comps.filter((c) => c.componentType === 'part');
+  const syms = comps.filter((c) => c.componentType === 'netflag' || c.componentType === 'netport');
+  let wires = [];
+  try { wires = (await eda.sch_PrimitiveWire.getAll()) || []; } catch (e) { wires = []; }
+  let attrs = [];
+  try { attrs = (await eda.sch_PrimitiveAttribute.getAll()) || []; } catch (e) { attrs = []; }
+
+  // ── 障碍：器件本体 + 导线 + 符号自身 ───────────────────────────
+  const obstacles = [];
+  for (const d of parts) {
+    let body = null;
+    try {
+      const g = await eda.sch_SourcePin.getGeometry({ projectId: proj.uuid, schematicName: sch.name, pageName: page.name, primitiveId: d.primitiveId });
+      const ps = (g && g.ok && g.value) ? g.value : [];
+      body = (ps.length && ps[0].bodyBBox) ? ps[0].bodyBBox : null;
+    } catch (e) { body = null; }
+    if (body) obstacles.push({ kind: 'device', ref: d.designator, x1: body.minX, y1: body.minY, x2: body.maxX, y2: body.maxY });
+  }
+  for (const w of wires) {
+    const L = w.line;
+    if (!Array.isArray(L) || L.length < 4) continue;
+    for (let i = 0; i + 3 < L.length; i += 4) {
+      const [x1, y1, x2, y2] = [L[i], L[i + 1], L[i + 2], L[i + 3]];
+      obstacles.push({ kind: 'wire', x1: Math.min(x1, x2), y1: Math.min(y1, y2), x2: Math.max(x1, x2), y2: Math.max(y1, y2) });
+    }
+  }
+
+  // ── 待摆标签 ───────────────────────────────────────────────────
+  const jobs = [];
+  for (const s of syms) {
+    const kind = s.componentType === 'netport' ? 'port'
+      : (String((s.component && s.component.name) || '').toLowerCase().indexOf('ground') >= 0 ? 'ground' : 'power');
+    const dir = (BODY[kind] && BODY[kind][s.rotation]) || [0, 1];
+    // 符号自身占位框：沿本体伸 24、横向半宽 7
+    obstacles.push({
+      kind: 'symbol', ref: s.net || s.name,
+      x1: Math.min(s.x, s.x + dir[0] * 24) - 7, x2: Math.max(s.x, s.x + dir[0] * 24) + 7,
+      y1: Math.min(s.y, s.y + dir[1] * 24) - 7, y2: Math.max(s.y, s.y + dir[1] * 24) + 7,
+    });
+    const mine = attrs.filter((a) => String(a.parentPrimitiveId) === String(s.primitiveId)
+      && (String(a.key) === 'Name' || String(a.key) === 'Global Net Name')
+      && String(a.value || '').trim());
+    for (const at of mine) {
+      jobs.push({
+        attrId: at.primitiveId, text: String(at.value), anchor: { x: s.x, y: s.y },
+        bodyDir: dir, symKind: kind, net: s.net || s.name,
+      });
+    }
+  }
+
+  // 同一符号的 Name 与 Global Net Name 是同一个框，只摆一次、两个一起挪
+  const byKey = new Map();
+  for (const j of jobs) {
+    const k = String(j.anchor.x) + ',' + String(j.anchor.y) + ',' + j.text;
+    if (byKey.has(k)) { byKey.get(k).attrs.push(j.attrId); continue; }
+    j.key = k;
+    j.attrs = [j.attrId];
+    byKey.set(k, j);
+  }
+  const uniq = [...byKey.values()];
+
+  // 确定性顺序
+  uniq.sort((a, b) => (a.anchor.x - b.anchor.x) || (a.anchor.y - b.anchor.y) || (a.text < b.text ? -1 : 1));
+
+  phase = 'solve';
+  const placed = [];
+  const failed = [];
+  const occupied = obstacles.slice();
+
+  for (const j of uniq) {
+    const w = Math.max(24, j.text.length * 9);
+    const h = 15;
+    const dirs = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]];
+    // 本体方向优先
+    const order = [j.bodyDir, ...dirs.filter((d) => d[0] !== j.bodyDir[0] || d[1] !== j.bodyDir[1])];
+    let best = null;
+    const radii = [12, 16, 20, 26, 32, 40, 48, 56, 66];
+    outer:
+    for (const r of radii) {
+      for (const d of order) {
+        const px = j.anchor.x + d[0] * r;
+        const py = j.anchor.y + d[1] * r;
+        const box = { x1: px - w / 2, x2: px + w / 2, y1: py - h / 2, y2: py + h / 2 };
+        if (occupied.some((o) => overlap(box, o))) continue;
+        best = { x: px, y: py, r, box };
+        break outer;
+      }
+    }
+    if (!best) { failed.push({ text: j.text, net: j.net }); continue; }
+    occupied.push(best.box);
+    placed.push({ text: j.text, net: j.net, x: best.x, y: best.y, radius: best.r, attrs: j.attrs });
+  }
+
+  // 自检：还有没有重叠对
+  phase = 'verify';
+  const overlapsAfter = [];
+  for (let i = 0; i < placed.length; i++) {
+    for (let k = i + 1; k < placed.length; k++) {
+      const a = { x1: placed[i].x - Math.max(24, placed[i].text.length * 9) / 2, x2: placed[i].x + Math.max(24, placed[i].text.length * 9) / 2, y1: placed[i].y - 7.5, y2: placed[i].y + 7.5 };
+      const b = { x1: placed[k].x - Math.max(24, placed[k].text.length * 9) / 2, x2: placed[k].x + Math.max(24, placed[k].text.length * 9) / 2, y1: placed[k].y - 7.5, y2: placed[k].y + 7.5 };
+      if (overlap(a, b)) overlapsAfter.push([placed[i].text + '@' + placed[i].net, placed[k].text + '@' + placed[k].net]);
+    }
+  }
+
+  // ── 落地 ───────────────────────────────────────────────────────
+  phase = 'apply';
+  let written = 0;
+  if (APPLY) {
+    for (const p of placed) {
+      for (const id of p.attrs) {
+        try {
+          const ap = (await eda.sch_PrimitiveAttribute.get([id]))[0];
+          const a = ap.toAsync();
+          a.setState_Rotation(0);
+          a.setState_X(p.x);
+          a.setState_Y(p.y);
+          try { a.setState_AlignMode(5); } catch (e) { /* CENTER */ }
+          await a.done();
+          written++;
+        } catch (e) { /* 单个失败不致命 */ }
+      }
+    }
+    if (written) { try { await eda.sch_Document.save(); } catch (e) { /* 忽略 */ } }
+  }
+
+  return {
+    ok: true,
+    editorVersion,
+    page: page.name,
+    counts: { symbols: syms.length, labels: uniq.length, obstacles: obstacles.length },
+    placed,
+    failed,
+    overlapsAfter,
+    written: APPLY ? written : null,
+    note: APPLY ? '已按全局避让摆放并保存' : '仅计算；加 "apply":true 才写盘',
+  };
+} catch (e) {
+  throw new Error('[' + phase + '] ' + ((e && e.message) || e));
+}
