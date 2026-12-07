@@ -84,6 +84,23 @@ try {
     }
   }
 
+  // 器件的**文字**（位号 / 型号 / 值）也是障碍——否则标签会压在位号上
+  {
+    const partIds = new Set(parts.map((p) => String(p.primitiveId)));
+    for (const a of attrs) {
+      if (!partIds.has(String(a.parentPrimitiveId))) continue;
+      const key = String(a.key || '');
+      if (!/Designator|^Name$|^Value$|Manufacturer Part/.test(key)) continue;
+      const val = String(a.value || '').trim();
+      if (!val) continue;
+      const ax = num(a.x), ay = num(a.y);
+      if (ax === null || ay === null) continue;
+      const w = Math.max(18, val.length * 8 + 4);
+      const h = 14;
+      obstacles.push({ kind: 'part-text', ref: val, x1: ax - w / 2, x2: ax + w / 2, y1: ay - h / 2, y2: ay + h / 2 });
+    }
+  }
+
   // ── 待摆标签 ───────────────────────────────────────────────────
   const jobs = [];
   for (const s of syms) {
@@ -126,22 +143,36 @@ try {
   const failed = [];
   const occupied = obstacles.slice();
 
+  // 候选：16 个方向（22.5° 一档）+ 细密半径（从 12 起，步长 2 递增到 40，之后放宽）
+  const DIRS = (() => {
+    const out = [];
+    for (let i = 0; i < 16; i++) {
+      const a = (Math.PI * 2 * i) / 16;
+      out.push([Math.cos(a), Math.sin(a)]);
+    }
+    return out;
+  })();
+  const RADII = [12, 14, 16, 18, 20, 22, 24, 26, 28, 30, 33, 36, 40, 45, 50, 56, 62, 70, 80, 90];
+
   for (const j of uniq) {
-    const w = Math.max(24, j.text.length * 9);
+    const w = Math.max(24, j.text.length * 8 + 6);
     const h = 15;
-    const dirs = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]];
-    // 本体方向优先
-    const order = [j.bodyDir, ...dirs.filter((d) => d[0] !== j.bodyDir[0] || d[1] !== j.bodyDir[1])];
+    // 方向排序：本体方向优先，其次轴向，再斜向
+    const scored = DIRS.map((d) => {
+      const dot = d[0] * j.bodyDir[0] + d[1] * j.bodyDir[1];
+      const axial = (Math.abs(d[0]) < 0.01 || Math.abs(d[1]) < 0.01) ? 1 : 0;
+      return { d, score: dot * 2 + axial };
+    }).sort((a, b) => b.score - a.score);
+
     let best = null;
-    const radii = [12, 16, 20, 26, 32, 40, 48, 56, 66];
     outer:
-    for (const r of radii) {
-      for (const d of order) {
-        const px = j.anchor.x + d[0] * r;
-        const py = j.anchor.y + d[1] * r;
+    for (const r of RADII) {
+      for (const s of scored) {
+        const px = j.anchor.x + s.d[0] * r;
+        const py = j.anchor.y + s.d[1] * r;
         const box = { x1: px - w / 2, x2: px + w / 2, y1: py - h / 2, y2: py + h / 2 };
         if (occupied.some((o) => overlap(box, o))) continue;
-        best = { x: px, y: py, r, box };
+        best = { x: px, y: py, r, box, dir: s.d };
         break outer;
       }
     }
