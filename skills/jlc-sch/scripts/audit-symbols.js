@@ -167,6 +167,35 @@ try {
   });
 
   const failed = symbols.filter((s) => !s.ok);
+
+  // ── 符号互相重叠检查（用实测包围盒）──────────────────────────
+  // 相邻引脚只差 10 时，两个端口五边形（高 ~11）会真的压在一起——
+  // 这类问题标签算法管不了，必须报出来让人挪符号或改间距。
+  phase = 'symbolOverlap';
+  const boxes = [];
+  for (const s of syms) {
+    let b = null;
+    try {
+      const r = await eda.sch_Primitive.getPrimitivesBBox([s.primitiveId]);
+      if (r && isFinite(r.minX) && isFinite(r.maxX)) b = { x1: r.minX, y1: r.minY, x2: r.maxX, y2: r.maxY };
+    } catch (e) { b = null; }
+    if (b) boxes.push({ sym: s, b, net: s.net || s.name });
+  }
+  const symbolOverlaps = [];
+  for (let i = 0; i < boxes.length; i++) {
+    for (let k = i + 1; k < boxes.length; k++) {
+      const A = boxes[i].b, B = boxes[k].b;
+      const ox = Math.min(A.x2, B.x2) - Math.max(A.x1, B.x1);
+      const oy = Math.min(A.y2, B.y2) - Math.max(A.y1, B.y1);
+      if (ox > 0.01 && oy > 0.01) {
+        symbolOverlaps.push({
+          a: { net: boxes[i].net, type: boxes[i].sym.componentType, x: boxes[i].sym.x, y: boxes[i].sym.y, rot: boxes[i].sym.rotation },
+          b: { net: boxes[k].net, type: boxes[k].sym.componentType, x: boxes[k].sym.x, y: boxes[k].sym.y, rot: boxes[k].sym.rotation },
+          overlapX: +ox.toFixed(2), overlapY: +oy.toFixed(2),
+        });
+      }
+    }
+  }
   const byReason = {};
   for (const f of failed) for (const r of f.reasons) { const k = r.split('（')[0]; byReason[k] = (byReason[k] || 0) + 1; }
 
@@ -177,10 +206,14 @@ try {
     counts: { devices: devices.length, symbols: symbols.length },
     symbols,
     failed,
+    symbolOverlaps,
     summary: {
       total: symbols.length, passed: symbols.length - failed.length, failed: failed.length,
       byReason,
-      verdict: failed.length === 0 ? '所有符号角度/位置/本体都不冲突' : '有符号需修，见 failed',
+      symbolOverlaps: symbolOverlaps.length,
+      verdict: (failed.length === 0 && symbolOverlaps.length === 0)
+        ? '所有符号角度/位置/互相关系都不冲突'
+        : (failed.length ? '有符号角度或位置需修，见 failed' : '符号之间有重叠，见 symbolOverlaps'),
     },
   };
 } catch (e) {
