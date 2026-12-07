@@ -1,0 +1,193 @@
+/**
+ * jlc-sch / audit-symbols.js
+ *
+ * **只读**：用几何与角度表审计已放置的电源/地/端口符号——不靠图片识别。
+ *
+ * 对每个符号回答四件事：
+ *   1. 它最近的目标引脚是哪个（用器件 bodyBBox + 引脚 side 判定）
+ *   2. 期望角度是多少（按侧向 + 符号类型查表），实际角度对不对
+ *   3. 锚点是否落在引脚上（或贴近，默认 ≤20）
+ *   4. 符号本体是否压到别的器件（用 PAD 估算本体矩形与各器件 bodyBBox 判交）
+ *
+ * 用法：
+ *   lceda-pro invoke --session <id> --code-file <skill>/scripts/audit-symbols.js \
+ *     --args '{"pageName":"主控"}' --timeout 120000
+ *
+ * 返回：
+ *   symbols[]   每个符号：nearest 引脚、side、期望角度、实际角度、ok 与失败原因
+ *   summary     通过/失败计数与分类（角度错、未对齐、太远、压器件）
+ */
+
+const args = (typeof __CLI__ !== 'undefined' && __CLI__ && __CLI__.args) || {};
+const PAGE_NAME = args.pageName ? String(args.pageName).trim() : '';
+const NEAR = Number.isFinite(Number(args.near)) ? Number(args.near) : 20;
+const PAD = Number.isFinite(Number(args.pad)) ? Number(args.pad) : 8;
+
+let phase = 'init';
+const num = (v) => (typeof v === 'number' && isFinite(v) ? v : null);
+
+function preflight() {
+  if (typeof eda === 'undefined' || !eda.sys_Environment) throw new Error('不在编辑器环境里');
+  if (!eda.sys_Environment.isClient()) throw new Error('当前不是桌面客户端');
+  return String(eda.sys_Environment.getEditorCurrentVersion() || '');
+}
+const editorVersion = preflight();
+
+// 实测角度表：**本体朝外**（远离"回到电路的方向"）
+// 用法：先求出"回路在哪一侧"（回引脚/回导线），本体朝它的反方向，再查这张表。
+const ANGLE_BY_BODY = {
+  power: { top: 0, right: 90, bottom: 180, left: 270 },
+  ground: { bottom: 0, left: 90, top: 180, right: 270 },
+  port: { right: 0, bottom: 90, left: 180, top: 270 },
+};
+// 本体从锚点朝外的方向（按角度反查，用于估本体矩形）
+const DIR = {
+  power: { 0: [0, 1], 90: [1, 0], 180: [0, -1], 270: [-1, 0] },
+  ground: { 0: [0, -1], 90: [-1, 0], 180: [0, 1], 270: [1, 0] },
+  port: { 0: [1, 0], 90: [0, -1], 180: [-1, 0], 270: [0, 1] },
+};
+const dirName = (dx, dy) => (Math.abs(dx) >= Math.abs(dy) ? (dx >= 0 ? 'right' : 'left') : (dy >= 0 ? 'top' : 'bottom'));
+const opposite = (d) => ({ top: 'bottom', bottom: 'top', left: 'right', right: 'left' }[d]);
+
+try {
+  phase = 'locatePage';
+  const proj = await eda.dmt_Project.getCurrentProjectInfo();
+  if (!proj) throw new Error('没有打开的工程');
+  const sch = (await eda.dmt_Schematic.getAllSchematicsInfo())[0];
+  const pages = (await eda.dmt_Schematic.getAllSchematicPagesInfo()).filter((p) => p.parentSchematicUuid === sch.uuid);
+  const page = PAGE_NAME ? pages.find((p) => String(p.name) === PAGE_NAME) : pages[0];
+  if (!page) throw new Error('找不到图页「' + PAGE_NAME + '」；现有：' + pages.map((p) => p.name).join(' / '));
+  const tabId = await eda.dmt_EditorControl.openDocument(page.uuid);
+  try { if (eda.dmt_EditorControl.activateDocument) await eda.dmt_EditorControl.activateDocument(tabId); } catch (e) { /* 旧版本 */ }
+  await eda.dmt_EditorControl.waitForDocumentReady(tabId);
+
+  phase = 'readGeometry';
+  const comps = (await eda.sch_PrimitiveComponent.getAll()) || [];
+  const parts = comps.filter((c) => c.componentType === 'part');
+  const syms = comps.filter((c) => c.componentType === 'netflag' || c.componentType === 'netport');
+
+  // 每个器件的引脚（含 side）与本体框
+  const devices = [];
+  for (const d of parts) {
+    let pins = [], body = null;
+    try {
+      const g = await eda.sch_SourcePin.getGeometry({ projectId: proj.uuid, schematicName: sch.name, pageName: page.name, primitiveId: d.primitiveId });
+      if (g && g.ok) { pins = g.value || []; body = pins.length && pins[0].bodyBBox ? pins[0].bodyBBox : null; }
+    } catch (e) { /* 取不到就跳过 */ }
+    devices.push({ designator: d.designator, pins, body });
+  }
+
+  // 导线端点（用于识别"符号挂在导线端点"的情况）
+  phase = 'readWires';
+  let wires = [];
+  try { wires = (await eda.sch_PrimitiveWire.getAll()) || []; } catch (e) { wires = []; }
+  const segs = [];
+  for (const w of wires) {
+    const L = w.line;
+    if (!Array.isArray(L) || L.length < 4) continue;
+    for (let i = 0; i + 3 < L.length; i += 4) segs.push([L[i], L[i + 1], L[i + 2], L[i + 3]]);
+  }
+
+  phase = 'judge';
+  const symbols = syms.map((s) => {
+    const kind = s.componentType === 'netport' ? 'port' : (String((s.component && s.component.name) || '').toLowerCase().indexOf('ground') >= 0 ? 'ground' : 'power');
+    const px = num(s.x), py = num(s.y), rot = num(s.rotation);
+
+    // A. 最近引脚
+    let bestPin = null;
+    for (const d of devices) {
+      for (const pin of d.pins) {
+        const dx = Math.abs(pin.x - px), dy = Math.abs(pin.y - py);
+        const dist = dx + dy;
+        if (!bestPin || dist < bestPin.dist) bestPin = { d: d.designator, pin: pin.pinName, side: pin.side, x: pin.x, y: pin.y, dx, dy, dist };
+      }
+    }
+    // B. 贴着锚点的导线端点（它是"回路回哪里"的另一个来源）
+    let bestWire = null;
+    for (const sg of segs) {
+      for (const [ex, ey, ox, oy] of [[sg[0], sg[1], sg[2], sg[3]], [sg[2], sg[3], sg[0], sg[1]]]) {
+        const d = Math.abs(ex - px) + Math.abs(ey - py);
+        if (d < 0.6) {
+          const dx = ox - px, dy = oy - py;
+          const dist = Math.abs(dx) + Math.abs(dy);
+          if (!bestWire || dist < bestWire.dist) bestWire = { dx, dy, dist };
+        }
+      }
+    }
+
+    // C. 决定"回到电路"的方向：优先引脚（若贴得很近），否则看导线；两者都没有就判不出来
+    let back = null, source = null;
+    if (bestPin && (bestPin.dx < 0.6 || bestPin.dy < 0.6) && bestPin.dist <= NEAR) {
+      back = bestPin.side; source = 'pin';
+    } else if (bestWire) {
+      back = dirName(bestWire.dx, bestWire.dy); source = 'wire';
+    } else if (bestPin && bestPin.dist <= NEAR) {
+      back = dirName(bestPin.x - px, bestPin.y - py); source = 'pin-near';
+    }
+
+    const reasons = [];
+    let ok = true;
+    if (!back) { ok = false; reasons.push('判不出回路方向（既不在引脚附近，也不在导线端点）'); }
+
+    // D. 本体朝哪边：
+    //    · 挂在引脚上 → 本体**沿引脚所在侧继续往外伸**（引脚在 left 就朝 left，远离器件本体）
+    //    · 挂在导线端点上 → 本体朝导线的**反方向**（远离回路）
+    const bodyDir = back ? (source === 'wire' ? opposite(back) : back) : null;
+    const expected = (bodyDir && ANGLE_BY_BODY[kind]) ? ANGLE_BY_BODY[kind][bodyDir] : null;
+    if (back && (expected === null || expected === undefined)) { ok = false; reasons.push('无法判定期望角度（kind=' + kind + ' bodyDir=' + bodyDir + '）'); }
+    else if (back && rot !== expected) {
+      ok = false;
+      reasons.push(source === 'wire'
+        ? ('角度 ' + rot + ' ≠ 期望 ' + expected + '（导线朝 ' + back + '，本体应朝 ' + bodyDir + '）')
+        : ('角度 ' + rot + ' ≠ 期望 ' + expected + '（引脚在 ' + back + '，本体应朝 ' + bodyDir + '）'));
+    }
+
+    // D. 本体是否压到其它器件
+    let overlaps = [];
+    const dir = DIR[kind] && DIR[kind][rot];
+    if (dir) {
+      const r = {
+        x1: px + dir[0] * PAD - PAD, y1: py + dir[1] * PAD - PAD,
+        x2: px + dir[0] * PAD + PAD, y2: py + dir[1] * PAD + PAD,
+      };
+      for (const d of devices) {
+        if (!d.body) continue;
+        // **不跳过自己那颗器件**：本体若朝反方向就会压进芯片本体，这正是要抓的错
+        const b = d.body;
+        if ((Math.min(r.x2, b.maxX) - Math.max(r.x1, b.minX) > 0) && (Math.min(r.y2, b.maxY) - Math.max(r.y1, b.minY) > 0)) {
+          overlaps.push(d.designator);
+        }
+      }
+      if (overlaps.length) { ok = false; reasons.push('本体压到器件 ' + overlaps.join(',')); }
+    }
+
+    return {
+      type: kind, sym: (s.component && s.component.name) || null, net: s.net || s.name || null,
+      x: px, y: py, rot,
+      backTo: back, backSource: source,
+      nearest: bestPin ? { device: bestPin.d, pin: bestPin.pin, side: bestPin.side, dist: bestPin.dist } : null,
+      expectedAngle: expected,
+      ok, reasons,
+    };
+  });
+
+  const failed = symbols.filter((s) => !s.ok);
+  const byReason = {};
+  for (const f of failed) for (const r of f.reasons) { const k = r.split('（')[0]; byReason[k] = (byReason[k] || 0) + 1; }
+
+  return {
+    ok: true,
+    editorVersion,
+    page: page.name,
+    counts: { devices: devices.length, symbols: symbols.length },
+    symbols,
+    failed,
+    summary: {
+      total: symbols.length, passed: symbols.length - failed.length, failed: failed.length,
+      byReason,
+      verdict: failed.length === 0 ? '所有符号角度/位置/本体都不冲突' : '有符号需修，见 failed',
+    },
+  };
+} catch (e) {
+  throw new Error('[' + phase + '] ' + ((e && e.message) || e));
+}

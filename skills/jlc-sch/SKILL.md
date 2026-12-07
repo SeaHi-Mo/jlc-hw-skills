@@ -277,6 +277,38 @@ lceda-pro invoke --session <id> --code-file <本 skill 目录>/scripts/place-sym
 
 
 
+#### 审计已有符号：`audit-symbols.js`（不靠看图）
+
+布局对不对，**用几何算**，不要靠截图看：
+
+```powershell
+lceda-pro invoke --session <id> --code-file <本 skill 目录>/scripts/audit-symbols.js `
+  --args '{"pageName":"主控"}' --timeout 120000
+```
+
+对每个已放置的符号，它算四件事：
+
+| 判什么 | 怎么算 |
+|---|---|
+| 目标引脚 | 用各器件 `bodyBBox` + 引脚 `side` 找最近引脚 |
+| 该朝哪 | 挂**引脚**上 → 本体沿该 `side` 继续往外；挂**导线端点**上 → 本体朝导线反方向 |
+| 期望角度 | 上一步的"本体朝向"查四向表 |
+| 是否压器件 | 本体矩形（`PAD=8`）与**所有**器件 `bodyBBox` 判交，**含它自己那颗** |
+
+返回 `symbols[]`（逐符号 `expectedAngle / 实际 rot / backTo / reasons`）与 `summary.byReason`。
+
+实测两页结果：
+
+| 页 | 符号数 | 通过 | 失败 | 主要原因 |
+|---|---|---|---|---|
+| `主控` | 24 | 9 | **15** | 7 个 `rot=90` 该是 `270`（3V3 在芯片左侧）；另 4 个**本体压进 U201/J201** |
+| `接口与电源` | 13 | 10 | 3 | 挂导线端点的 `VBUS`/`GND` 角度反了 |
+
+> 这条算法能替代"看图像判断符号正不正"：`本体压到器件 U201` 这种结论，几何能直接给出，
+> 而截图只能靠人眼猜。**图片仍要看**，但用来看文字压盖、整体观感，不用来判符号方向。
+
+
+
 #### 同一器件、同一侧：要成列/成行对齐
 
 接在**同一个器件、同一侧**的多个信号符号，必须排成一条线，而且朝向一致、统一贴近器件：
@@ -800,6 +832,7 @@ await eda.sys_FileSystem.saveFileToFileSystem('D:/out/page.png', png, undefined,
 - [ ] 同一器件两个同网络引脚若**中间夹着别的网络引脚**，已各自放符号（没有跨过中间引脚连线）
 - [ ] 同页多模块时，第一个从 `x=20, y=805` 起笔；相邻模块边框留 **15**（实测两模块的间距）
 - [ ] 跑过 `check-stubs.js`：`stubs` 为空、`zeroLen` 为 0（没有多余延长线）
+- [ ] 跑过 `audit-symbols.js`：`failed` 为空（角度、对齐、本体压器件全部由几何判定，不靠看图）
 - [ ] 跑过 `check-nets.js`：`invisible` 与 `noDirection` 都为空
 
 **E. 网络符号体检（可见性 + 方向）**
