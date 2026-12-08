@@ -122,6 +122,7 @@ try {
   phase = 'solve';
   const moves = [];
   const deltaById = new Map();
+  const crossedNotes = new Set();
   const MAX_ITER = 60;
 
   for (let iter = 0; iter < MAX_ITER; iter++) {
@@ -131,29 +132,50 @@ try {
         const A = items[i], B = items[k];
         if (!hits(A.box, B.box)) continue;
         const o = ovAmt(A.box, B.box);
-        // 轴选择：按**综合代价**——位移越小越好；需要补线（不能沿导线滑）乘 1.4 惩罚。
-        // 单纯偏向"可滑"会让端口沿导线滑 30+ 单位，视觉上更糟（实测过）。
         const canSlide = (t, ax) => t.wireAxis === ax || t.wireAxis === 'both';
-        const cost = (ax, amt) => {
-          const need = amt + GAP;
-          const free = canSlide(A, ax) || canSlide(B, ax);
-          return need * (free ? 1 : 1.4);
+
+        // 短线是否穿过**其它符号**（几何数据支撑：用各符号实测包围盒判交）
+        // 上一版没有这条，补出来的线穿过相邻端口图形区，观感直接崩（实测踩过）。
+        const stubCrosses = (moverId, ax, sgn, len, anchorX, anchorY) => {
+          const x1 = anchorX, y1 = anchorY;
+          const x2 = anchorX + (ax === 'x' ? sgn * len : 0);
+          const y2 = anchorY + (ax === 'y' ? sgn * len : 0);
+          const seg = { x1: Math.min(x1, x2) - 1, x2: Math.max(x1, x2) + 1, y1: Math.min(y1, y2) - 1, y2: Math.max(y1, y2) + 1 };
+          return items.filter((t) => t.id !== moverId && hits(seg, t.box)).map((t) => t.net);
         };
-        const axis = cost('x', o.x) <= cost('y', o.y) ? 'x' : 'y';
-        const need = (axis === 'x' ? o.x : o.y) + GAP;
 
-        // 选动谁：优先"能沿该轴滑动"的（wireAxis 与位移轴一致）；否则动后一个
-        let mover = A, other = B;
-        const freeA = A.wireAxis === axis || A.wireAxis === 'both';
-        const freeB = B.wireAxis === axis || B.wireAxis === 'both';
-        if (!freeA && freeB) { mover = B; other = A; }
+        // 枚举 4 个方向，按"代价 + 穿线惩罚"打分选最优
+        const options = [];
+        for (const ax of ['x', 'y']) {
+          const amt = ax === 'x' ? o.x : o.y;
+          const need = amt + GAP;
+          for (const sgn of [1, -1]) {
+            // 选动谁：优先能沿该轴滑动的
+            let mover = A, other = B;
+            const freeA = canSlide(A, ax), freeB = canSlide(B, ax);
+            if (!freeA && freeB) { mover = B; other = A; }
+            const mC = ax === 'y' ? (mover.box.y1 + mover.box.y2) / 2 : (mover.box.x1 + mover.box.x2) / 2;
+            const oC = ax === 'y' ? (other.box.y1 + other.box.y2) / 2 : (other.box.x1 + other.box.x2) / 2;
+            // 方向必须是"远离对方"；反方向只在对方位于同侧时才考虑
+            if ((mC >= oC && sgn < 0) || (mC < oC && sgn > 0)) continue;
 
-        // 方向：沿该轴**远离对方中心**
-        const mA = axis === 'y' ? (mover.box.y1 + mover.box.y2) / 2 : (mover.box.x1 + mover.box.x2) / 2;
-        const oA = axis === 'y' ? (other.box.y1 + other.box.y2) / 2 : (other.box.x1 + other.box.x2) / 2;
-        const sign = mA >= oA ? 1 : -1;
+            const free = canSlide(mover, ax);
+            const crosses = free ? [] : stubCrosses(mover.id, ax, sgn, need, mover.x, mover.y);
+            options.push({
+              ax, sgn, need, mover, other, free, crosses,
+              score: need * (free ? 1 : 1.4) + crosses.length * 100,
+            });
+          }
+        }
+        if (!options.length) continue;
+        options.sort((p, q) => p.score - q.score);
+        const pick = options[0];
+        const axis = pick.ax, sign = pick.sgn, need = pick.need;
+        const mover = pick.mover;
         const dx = axis === 'x' ? need * sign : 0;
         const dy = axis === 'y' ? need * sign : 0;
+
+        if (pick.crosses.length) crossedNotes.add(mover.net + '→' + pick.crosses.join('/'));
 
         mover.box = { x1: mover.box.x1 + dx, y1: mover.box.y1 + dy, x2: mover.box.x2 + dx, y2: mover.box.y2 + dy };
         mover.x += dx; mover.y += dy;
@@ -243,6 +265,7 @@ try {
         : '方案仍残留 ' + remaining.length + ' 处重叠，需人工介入',
     },
     applied: args.apply === true ? { moves: appliedMoves, stubs: appliedStubs, errors: applyErrors } : null,
+    crossedNotes: [...crossedNotes],
     note: args.apply === true
       ? '已移动符号并补短线、保存；请复跑 audit-symbols 与网表核对'
       : '**只算不改**；加 "apply":true 才落地（会改坐标并补线，需复核网表）',
