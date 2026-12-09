@@ -304,6 +304,21 @@ lceda-pro invoke --session <id> --code-file <本 skill 目录>/scripts/read-pins
 > 电阻（0603WAF…）的引脚反而被标成 `IN` —— 这显然是库的错误，**说明 `direction` 字段不可信**，
 > 既不能用来判信号方向，也不能用来判电源/地。
 
+### 改图前先留快照：`snapshot-page.js`
+
+```powershell
+# 存快照（改图前必做）
+--args '{"pageName":"主控","mode":"dump","file":"D:/tmp/snap-main.json"}'
+# 回滚
+--args '{"pageName":"主控","mode":"restore","file":"D:/tmp/snap-main.json"}'
+```
+
+存 `primitiveId + x/y/rotation`（器件/符号）与 `primitiveId + line`（导线）；回滚只改这些图元，
+**不动图页**。实测：38 个图元 + 25 条导线 → 5.6 KB JSON。
+
+> `sys_FileSystem.saveFileToFileSystem` 第二个参数必须是 **Blob**；直接传字符串会报
+> `readAsDataURL ... not of type 'Blob'`。
+
 ### 按审计结果批量修角度：`fix-symbols.js`
 
 ```powershell
