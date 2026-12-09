@@ -112,12 +112,36 @@ try {
           if (!bestWire || dist < bestWire.dist) bestWire = { dx, dy, dist };
         }
       }
+      // 符号停在**线段中段**（不只在端点）也要能判：这是常有的情形
+      {
+        const [x1, y1, x2, y2] = sg;
+        const vx = x2 - x1, vy = y2 - y1;
+        const len2 = vx * vx + vy * vy;
+        if (len2 > 0) {
+          let t = ((px - x1) * vx + (py - y1) * vy) / len2;
+          t = Math.max(0, Math.min(1, t));
+          const qx = x1 + t * vx, qy = y1 + t * vy;
+          if (Math.hypot(px - qx, py - qy) < 0.6 && t > 0.02 && t < 0.98) {
+            // 连接点必须沿线轴；本体朝**较近的那个端点**（少压线）
+            const horizontal = Math.abs(vx) >= Math.abs(vy);
+            const dStart = Math.hypot(px - x1, py - y1);
+            const dEnd = Math.hypot(px - x2, py - y2);
+            const towardStart = dStart <= dEnd;
+            const axis = horizontal ? ['left', 'right'] : ['top', 'bottom'];
+            const bodyToward = horizontal ? (towardStart ? 'left' : 'right') : (towardStart ? 'top' : 'bottom');
+            if (!bestWire || 1 < bestWire.dist) bestWire = { dx: 0, dy: 0, dist: 1, midAxis: axis, midBody: bodyToward };
+          }
+        }
+      }
     }
 
     // C. 决定"回到电路"的方向：优先引脚（若贴得很近），否则看导线；两者都没有就判不出来
-    let back = null, source = null;
+    let back = null, source = null, midBody = null;
     if (bestPin && (bestPin.dx < 0.6 || bestPin.dy < 0.6) && bestPin.dist <= NEAR) {
       back = bestPin.side; source = 'pin';
+    } else if (bestWire && bestWire.midAxis) {
+      // 线中段：连接点沿线轴即可，本体朝较近端点更整齐
+      back = null; source = 'wire-mid'; midBody = bestWire.midBody;
     } else if (bestWire) {
       back = dirName(bestWire.dx, bestWire.dy); source = 'wire';
     } else if (bestPin && bestPin.dist <= NEAR) {
@@ -126,15 +150,16 @@ try {
 
     const reasons = [];
     let ok = true;
-    if (!back) { ok = false; reasons.push('判不出回路方向（既不在引脚附近，也不在导线端点）'); }
+    if (!back && source !== 'wire-mid') { ok = false; reasons.push('判不出回路方向（既不在引脚附近，也不在导线端点/中段）'); }
 
     // D. 符号**连接点**必须正对目标连接点 → 连接点方向 = 引脚方向的反向；挂导线时朝导线
-    const needConn = back ? (source === 'wire' ? back : opposite(back)) : null;
+    let needConn = back ? (source === 'wire' ? back : opposite(back)) : null;
+    if (source === 'wire-mid') { needConn = midBody; }   // 线中段：本体朝较近端点，连接点朝反向
     const expected = (needConn && ANGLE_BY_CONN[kind]) ? ANGLE_BY_CONN[kind][needConn] : null;
-    if (back && (expected === null || expected === undefined)) { ok = false; reasons.push('无法判定期望角度（kind=' + kind + ' 连接点应朝 ' + needConn + '）'); }
-    else if (back && rot !== expected) {
+    if (needConn && (expected === null || expected === undefined)) { ok = false; reasons.push('无法判定期望角度（kind=' + kind + ' 连接点应朝 ' + needConn + '）'); }
+    else if (needConn && rot !== expected) {
       ok = false;
-      reasons.push('角度 ' + rot + ' ≠ 期望 ' + expected + '（连接点应朝 ' + needConn + '，引脚在 ' + back + '/' + source + '）');
+      reasons.push('角度 ' + rot + ' ≠ 期望 ' + expected + '（连接点应朝 ' + needConn + '，来源 ' + source + (back ? '/' + back : '') + '）');
     }
 
     // D. 本体是否压到其它器件
